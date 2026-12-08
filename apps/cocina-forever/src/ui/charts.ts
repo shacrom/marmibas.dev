@@ -2,9 +2,8 @@
  * Small dependency-free charts for the «📈 Gráficos» tab. Bar charts are HTML (text stays
  * readable on a phone); the time and scatter charts are inline SVG. All functions return markup.
  */
+import { moneyHtml, moneyLabel, moneySvg } from '../core/money.js';
 import type { DailySeries } from '../core/stats.js';
-
-type Fmt = (copper: number) => string;
 
 const SERIES_COLORS = ['#f8b700', '#6fb3ff', '#3fd16b', '#ff8f4e', '#c792ea', '#7d7060'];
 
@@ -25,7 +24,7 @@ export interface Bar {
 }
 
 /** Horizontal bars, in the given order. Negative values grow left from a zero line. */
-export function barChart(bars: Bar[], fmt: Fmt, opts: { compareLabel?: string; valueLabel?: string } = {}): string {
+export function barChart(bars: Bar[], opts: { compareLabel?: string; valueLabel?: string } = {}): string {
   if (bars.length === 0) return emptyChart('Sin datos todavía.');
   const values = bars.flatMap((b) => [b.value, b.compare ?? 0]);
   const max = Math.max(0, ...values);
@@ -48,8 +47,8 @@ export function barChart(bars: Bar[], fmt: Fmt, opts: { compareLabel?: string; v
       <span class="hbar-track">${min < 0 ? `<span class="hbar-zero" style="left:${zero.toFixed(2)}%"></span>` : ''}${bar(b.value, 'main')}${
         b.compare !== undefined && b.compare !== null ? bar(b.compare, 'cmp') : ''
       }</span>
-      <span class="hbar-value ${b.value < 0 ? 'neg' : ''}">${esc(fmt(b.value))}${
-        b.compare !== undefined ? `<small>${b.compare === null ? 'sin estimación' : esc(fmt(b.compare))}</small>` : ''
+      <span class="hbar-value ${b.value < 0 ? 'neg' : ''}">${moneyHtml(b.value)}${
+        b.compare !== undefined ? `<small>${b.compare === null ? 'sin estimación' : moneyHtml(b.compare)}</small>` : ''
       }</span>
     </li>`
     )
@@ -57,7 +56,7 @@ export function barChart(bars: Bar[], fmt: Fmt, opts: { compareLabel?: string; v
 }
 
 /** Stacked columns of profit per day; losses stack below the zero line. */
-export function dailyChart(daily: DailySeries, fmt: Fmt): string {
+export function dailyChart(daily: DailySeries): string {
   if (daily.days.length === 0) return emptyChart('Sin ventas en este periodo.');
   const W = 360;
   const H = 200;
@@ -97,7 +96,7 @@ export function dailyChart(daily: DailySeries, fmt: Fmt): string {
       const h = Math.max(0.5, Math.abs(y(from) - y(to)));
       rects.push(
         `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" fill="${color(si, s.key)}"><title>${esc(
-          `${day} · ${s.name}: ${fmt(v)}`
+          `${day} · ${s.name}: ${moneyLabel(v)}`
         )}</title></rect>`
       );
     });
@@ -117,7 +116,7 @@ export function dailyChart(daily: DailySeries, fmt: Fmt): string {
   return `<svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Beneficio por día">
     <line x1="${pad.l}" x2="${W - pad.r}" y1="${zeroY}" y2="${zeroY}" class="axis"/>
     ${rects.join('')}${labels}
-    <text x="${W - pad.r}" y="${pad.t + 2}" text-anchor="end" class="max">${esc(fmt(top))}</text>
+    <text x="${W - pad.r}" y="${pad.t + 2}" text-anchor="end" class="max">${moneySvg(top)}</text>
   </svg><p class="chart-legend series">${legend}</p>`;
 }
 
@@ -142,7 +141,7 @@ export interface ScatterPoint {
 }
 
 /** Profit per dish (y) vs units sold (x); bubble area follows total profit. */
-export function scatterChart(points: ScatterPoint[], fmt: Fmt): string {
+export function scatterChart(points: ScatterPoint[]): string {
   if (points.length === 0) return emptyChart('Sin ventas en este periodo.');
   const W = 360;
   const H = 220;
@@ -164,7 +163,7 @@ export function scatterChart(points: ScatterPoint[], fmt: Fmt): string {
       const tx = anchor === 'start' ? cx - r : anchor === 'end' ? cx + r : cx;
       const ty = cy - r - 3 < 12 ? cy + r + 11 : cy - r - 3;
       return `<g><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" class="${p.y < 0 ? 'neg' : 'pos'}"><title>${esc(
-        `${p.label}: ${p.x} vendidos · ${fmt(p.y)}/u · ${fmt(p.size)} en total`
+        `${p.label}: ${p.x} vendidos · ${moneyLabel(p.y)}/u · ${moneyLabel(p.size)} en total`
       )}</title></circle><text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${anchor}">${esc(trim(p.label, 22))}</text></g>`;
     })
     .join('');
@@ -173,7 +172,7 @@ export function scatterChart(points: ScatterPoint[], fmt: Fmt): string {
     <line x1="${pad.l}" x2="${pad.l}" y1="${pad.t}" y2="${H - pad.b}" class="axis"/>
     ${dots}
     <text x="${W - pad.r}" y="${H - 8}" text-anchor="end">${esc(`${maxX} vendidos →`)}</text>
-    <text x="${pad.l}" y="12">${esc(`↑ ${fmt(maxY)}/plato`)}</text>
+    <text x="${pad.l}" y="12">↑ ${moneySvg(maxY)}/plato</text>
   </svg>`;
 }
 

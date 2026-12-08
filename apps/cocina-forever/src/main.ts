@@ -28,7 +28,7 @@ import {
   type ListName,
 } from './core/libro.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
-import { formatMoney } from './core/money.js';
+import { moneyHtml } from './core/money.js';
 import { parseCraftProfit } from './core/savedvars.js';
 import { binaryString, mergeScanPrices, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
@@ -449,8 +449,8 @@ function renderTable(): void {
         <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
-        <td class="num ${profitCls}">${r.profit === null ? '—' : formatMoney(r.profit)}</td>
-        <td class="num">${formatMoney(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
+        <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
+        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
         <td class="num">${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}</td>
         <td class="num"><span class="stock ${level}">${r.listed > 0 ? days(r.stockDays) + ' d' : 'nada'}</span></td>
       </tr>`;
@@ -501,14 +501,14 @@ function renderShopping(): void {
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
           <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted">${formatMoney(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
+          <div class="muted">${moneyHtml(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
         </div>
-        <div class="ing-cost">${formatMoney(i.cost)}</div>
+        <div class="ing-cost">${moneyHtml(i.cost)}</div>
       </div>`;
     })
     .join('');
   const ovenIng = list.ovens.needed
-    ? `<div class="card ing">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">Comprar <b>${list.ovens.buy}</b> <span class="where-tag w-ah">Subasta</span>${list.ovens.unit !== null ? sourceTag(OVEN_ITEM_ID) : ''}</div><div class="muted">${formatMoney(list.ovens.unit)}/u</div></div><div class="ing-cost">${formatMoney((list.ovens.unit ?? 0) * list.ovens.buy)}</div></div>`
+    ? `<div class="card ing">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">Comprar <b>${list.ovens.buy}</b> <span class="where-tag w-ah">Subasta</span>${list.ovens.unit !== null ? sourceTag(OVEN_ITEM_ID) : ''}</div><div class="muted">${moneyHtml(list.ovens.unit)}/u</div></div><div class="ing-cost">${moneyHtml((list.ovens.unit ?? 0) * list.ovens.buy)}</div></div>`
     : '';
 
   const t = list.totals;
@@ -516,10 +516,10 @@ function renderShopping(): void {
     <h2>Lista de la compra</h2>
     <div class="cards">${dishCards}${ovenCard}</div>
     <div class="totals">
-      <div><span>Gasto</span><b>${formatMoney(t.spend)}</b></div>
+      <div><span>Gasto</span><b>${moneyHtml(t.spend)}</b></div>
       <div><span>Platos</span><b>${num(t.dishes)}</b></div>
-      <div><span>Ingresos tras comisión</span><b>${formatMoney(t.revenue)}</b></div>
-      <div><span>Beneficio</span><b class="${t.profit >= 0 ? 'pos' : 'neg'}">${formatMoney(t.profit)}</b></div>
+      <div><span>Ingresos tras comisión</span><b>${moneyHtml(t.revenue)}</b></div>
+      <div><span>Beneficio</span><b class="${t.profit >= 0 ? 'pos' : 'neg'}">${moneyHtml(t.profit)}</b></div>
     </div>
     <div class="actions">
       <button id="copyAuctionator" class="btn btn-gold" type="button">📋 Copiar para Auctionator</button>
@@ -610,12 +610,12 @@ function libroEmpty(): string {
 }
 
 function money(c: number | null): string {
-  return c === null ? '—' : formatMoney(c);
+  return moneyHtml(c);
 }
 
 function signed(c: number | null): string {
   if (c === null) return '—';
-  return `<span class="${c < 0 ? 'neg' : c > 0 ? 'pos' : ''}">${esc(formatMoney(c))}</span>`;
+  return `<span class="${c < 0 ? 'neg' : c > 0 ? 'pos' : ''}">${moneyHtml(c)}</span>`;
 }
 
 function renderStats(): void {
@@ -675,7 +675,6 @@ function renderCharts(): void {
   const o = statsOptions();
   const s = computeStats(libro, o);
   const t = s.totals;
-  const fmt = (c: number) => formatMoney(c);
   const card = (title: string, body: string) => `<section class="chart-card"><h3>${esc(title)}</h3>${body}</section>`;
   const byProfit = s.dishes.map((d) => ({ label: d.name, value: d.profit }));
   const perDish = s.dishes
@@ -692,17 +691,16 @@ function renderCharts(): void {
           { label: 'Coste', value: -t.cost },
           { label: 'Depósitos perdidos', value: -t.lostDeposits },
           { label: 'Beneficio', value: t.profit },
-        ],
-        fmt
+        ]
       )
     : emptyChart('Sin datos en este periodo.');
   el.innerHTML = `<h2>📈 Gráficos</h2>${statsToolbar()}
     <div class="charts">
-      ${card('Beneficio real por plato', barChart(byProfit, fmt))}
-      ${card('Beneficio por día', dailyChart(dailyProfit(libro, o), fmt))}
-      ${card('Beneficio por plato vs. vendidos', scatterChart(scatter, fmt))}
+      ${card('Beneficio real por plato', barChart(byProfit))}
+      ${card('Beneficio por día', dailyChart(dailyProfit(libro, o)))}
+      ${card('Beneficio por plato vs. vendidos', scatterChart(scatter))}
       ${card('Ingresos, coste y pérdidas', totals)}
-      ${card('Real vs. estimado (por plato)', barChart(perDish, fmt, { valueLabel: 'Real', compareLabel: 'Estimado' }))}
+      ${card('Real vs. estimado (por plato)', barChart(perDish, { valueLabel: 'Real', compareLabel: 'Estimado' }))}
     </div>`;
 }
 

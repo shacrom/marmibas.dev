@@ -982,3 +982,55 @@ body:not([data-tab='recetas']) .controls .ctl-group:not(.files) {
     margin-left: 0;
   }
 }
+
+/* ---------------------------------------------------------------- money coins */
+
+.money {
+  white-space: nowrap;
+}
+
+.coin {
+  display: inline-block;
+  width: 0.72em;
+  height: 0.72em;
+  margin: 0 0.12em 0 0.08em;
+  border-radius: 50%;
+  vertical-align: -0.06em;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.45), 0 0 0 0.5px rgb(255 255 255 / 0.12);
+}
+
+.coin-g {
+  background: radial-gradient(circle at 35% 30%, #fff3b0 0 18%, #f5c242 40%, #b8860b 100%);
+}
+
+.coin-s {
+  background: radial-gradient(circle at 35% 30%, #ffffff 0 18%, #c9ced6 45%, #7c838e 100%);
+}
+
+.coin-c {
+  background: radial-gradient(circle at 35% 30%, #ffd2a8 0 18%, #c8763a 45%, #7a3e14 100%);
+}
+
+.chart-svg tspan.coin-g {
+  fill: #f5c242;
+}
+
+.chart-svg tspan.coin-s {
+  fill: #c9ced6;
+}
+
+.chart-svg tspan.coin-c {
+  fill: #c8763a;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
