@@ -26,25 +26,18 @@ and the Iron Oven station from wow.gg. The server resolves any id missing from i
 
 ## Player files
 
-`CraftProfit.lua` (known recipes) is read in the browser with a small Lua table reader and
-kept in `localStorage`. Manually loaded files are never uploaded (only the sync client uploads,
-see «Server sync»). The shopping list always shows the full
-quantity to buy; bag contents are not read.
-
-In Chrome and Edge (desktop) the owner can grant read access to the WoW `WTF` folder once
-(File System Access API). The directory handle is kept in IndexedDB, and **🔄 Actualizar**
-re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua` after a
-`/reload`. The install folder,
-`WTF/Account`, an account folder or a `SavedVariables` folder are accepted too. With several
-characters, the one in the character selector is read. Firefox, Safari and mobile keep
-the file picker and drag-and-drop only: the whole page accepts dropped `.lua` files.
-Chrome refuses folders inside `Program Files`, so the game must live elsewhere to use the folder.
+Player files (`CraftProfit.lua`, `Auctionator.lua`, `LibroDeSubasta.lua`) reach the page only
+through the server sync (see «Server sync»): the sync client uploads them after a `/reload`, and
+the logged-in page polls `/api/sync` and applies them. There is no manual file loading, folder
+access or drag-and-drop. Known recipes are kept in `localStorage`. The shopping list always shows
+the full quantity to buy; bag contents are not read. Older versions kept a WoW folder handle in
+IndexedDB (key `wtf`); the page deletes it on start.
 
 ## Auctionator scan prices
 
-Flow: AH → Auctionator scan → `/reload` → **🔄 Actualizar** (or drop `Auctionator.lua`). The page
-reads `WTF/Account/<account>/SavedVariables/Auctionator.lua` in the browser (never uploaded) and
-keeps only the cooking item ids in `localStorage` (`cocina-forever:scan`).
+Flow: AH → Auctionator scan → `/reload` → the sync client uploads `Auctionator.lua` → the page
+updates by itself. The server keeps only the cooking item ids; the page stores them in
+`localStorage` (`cocina-forever:scan`).
 
 - Realm: Auctionator keys its prices by `"<Realm> <Alliance|Horde>"`. The key of the chosen
   house's faction is used; when several match (or for the neutral Blackwater house, which
@@ -106,14 +99,13 @@ Fixtures: `tests/fixtures/Auctionator.lua` (fork layout) and `tests/fixtures/Auc
 
 The owner's own addon writes `WTF/Account/<account>/SavedVariables/LibroDeSubasta.lua`
 (`LibroDeSubastaDB`: `compras`, `publicadas`, `ventas`, `caducadas`, `canceladas`, `fabricadas`,
-`nombres`, `personajes`; copper, unix seconds, any key may be missing). It is read by
-**🔄 Actualizar** or drag-and-drop with the same Lua reader (`src/core/libro.ts`), never uploaded.
+`nombres`, `personajes`; copper, unix seconds, any key may be missing). The sync client
+uploads it and the server reads it with the Lua reader in `src/core/libro.ts`.
 
 - History: every import is merged into IndexedDB (`cocina-forever` / key `libro-de-subasta`).
   Merge key: `list + pj + t + id + cant + (total|neto|unidad)` (name when id is missing),
   counted as a multiset, so the same file twice adds nothing and an emptied file
-  (`/libro borrar confirmar`) removes nothing. **⬇ Copia JSON** downloads the merged history;
-  dropping that JSON back merges it. **🗑 Borrar historial** asks for confirmation.
+  (`/libro borrar confirmar`) removes nothing. **⬇ Copia JSON** downloads the merged history. **🗑 Borrar historial** asks for confirmation.
 - Missing ids are resolved through the file's `nombres`, then the app's Spanish names.
 - **📊 Estadísticas** (`#estadisticas`, `src/core/stats.ts`), filtered by character and period:
   income = bruto − comision; material cost = weighted average of all purchases (never-bought
@@ -127,7 +119,7 @@ The owner's own addon writes `WTF/Account/<account>/SavedVariables/LibroDeSubast
 
 ## Tutorial
 
-The header's **❓** button (title "Cómo se usa") opens an eight-step `<dialog>`. It opens by itself
+The header's **❓** button (title "Cómo se usa") opens a nine-step `<dialog>` describing the sync flow. It opens by itself
 on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localStorage`.
 
 ## Header and controls
@@ -135,7 +127,8 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 - One price line: dump time (UTC), house and the **Data by Umbral Market** link; the read/cache
   times and the house id are in its tooltip.
 - Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
-  the two filters, **✨ Sugerir**, **Vaciar**, **🔄 Actualizar** and a 📂 file picker.
+  the two filters (with **Ver todo**, shown while a filter is on, to turn both off; the sort is kept),
+  **✨ Sugerir** and **Vaciar**.
 - **⚙️ Ajustes** (talent, share, optional max recipes per dish, oven minutes, seconds per recipe,
   optional gold budget) is collapsed; its open state is kept in `localStorage`
   (`cocina-forever:settings-open`).
@@ -261,7 +254,7 @@ todo), `status` (qué se subió y cuándo), `watch` (lo que ejecuta el arranque 
 ```sh
 npm install
 npm run dev        # Vite + local /api handlers against the live Umbral API
-npm test           # auth, sync API and client, Lua reader, parsers, Auctionator scan, Libro de Subasta merge and stats, charts, WTF discovery, calculations, export, refresh
+npm test           # auth, sync API and client, Lua reader, parsers, Auctionator scan, Libro de Subasta merge and stats, charts, filters, calculations, export, refresh
 npm run typecheck
 npm run build
 ```

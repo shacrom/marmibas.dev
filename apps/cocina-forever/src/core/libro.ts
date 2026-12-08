@@ -295,24 +295,6 @@ export function mergeLibro(stored: Libro, incoming: Libro): MergeResult {
   return { libro, added };
 }
 
-/** Restores a history from a JSON backup made with exportLibro(). */
-export function importLibroBackup(text: string): Libro {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new LibroError('La copia no es un JSON válido.');
-  }
-  const body = (parsed as { libroDeSubasta?: unknown })?.libroDeSubasta;
-  if (!body || typeof body !== 'object') throw new LibroError('El JSON no es una copia del historial del Libro de Subasta.');
-  const libro = emptyLibro();
-  const b = body as Partial<Libro>;
-  for (const list of LIST_NAMES) if (Array.isArray(b[list])) (libro as LibroLists)[list] = b[list] as never;
-  if (b.nombres && typeof b.nombres === 'object') libro.nombres = b.nombres;
-  if (b.personajes && typeof b.personajes === 'object') libro.personajes = b.personajes;
-  return libro;
-}
-
 export function exportLibro(libro: Libro, now = Date.now()): string {
   return JSON.stringify({ libroDeSubasta: libro, exportado: new Date(now).toISOString(), version: 1 }, null, 1);
 }

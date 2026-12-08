@@ -157,3 +157,14 @@ export function saveScan(scan: StoredScan | null): void {
     // Ignore.
   }
 }
+
+/** True when a recipe-table filter («Solo recetas que sé», «Ocultar las que pierden») hides rows. */
+export function filtersActive(state: Pick<UiState, 'onlyKnown' | 'hideLosing'>): boolean {
+  return state.onlyKnown || state.hideLosing;
+}
+
+/** «Ver todo»: turns every recipe-table filter off; the sort is left as it is. */
+export function clearFilters(state: Pick<UiState, 'onlyKnown' | 'hideLosing'>): void {
+  state.onlyKnown = false;
+  state.hideLosing = false;
+}
