@@ -25,6 +25,8 @@ function options(over: Partial<StatsOptions> = {}): StatsOptions {
     appNames: new Map(),
     estimated: new Map(),
     nameOf: (id) => `#${id}`,
+    // Mineral de cobre (2770) in the real example is not a cooking dish.
+    isDish: (id) => id !== 2770,
     ...over,
   };
 }
@@ -39,7 +41,10 @@ describe('computeStats on the real example', () => {
     expect(stew.profit).toBe(255094);
     expect(stew.profitPerDish).toBeCloseTo(911.05, 2);
     expect(stew.estimatedPerDish).toBe(850);
-    expect(stats.totals).toEqual({ units: 287, income: 255094 + 1457, cost: 0, lostDeposits: 0, profit: 256551 });
+    // Mineral de cobre is not a cooking dish: left out of every total.
+    expect(stats.totals).toEqual({ units: 280, income: 255094, cost: 0, lostDeposits: 0, profit: 255094 });
+    expect(stats.dishes.map((d) => d.id)).toEqual([274971]);
+    expect(stats.nonDishSales).toBe(1);
     expect(stats.talent).toEqual({ average: null, samples: 0 });
     expect(stats.unmatchedReturns).toBe(0);
     expect(stats.counts).toEqual({ ventas: 2, publicadas: 1, compras: 0, fabricadas: 0, devueltas: 0 });
@@ -142,5 +147,41 @@ describe('dailyProfit', () => {
       ['2', [0, 500]],
       ['otros', [0, 100]],
     ]);
+  });
+});
+
+describe('only cooking dishes count', () => {
+  const NON_DISH = 9000;
+  const DISH = 500;
+  function mixed(): Libro {
+    const libro = emptyLibro();
+    libro.ventas = [
+      { id: DISH, cant: 1, bruto: 1000, comision: 50, t: 1_800_000_000, pj: PJ },
+      { id: NON_DISH, nombre: 'Mochila de oficial', cant: 1, bruto: 90000, comision: 4500, t: 1_800_000_000, pj: PJ },
+      { nombre: 'Nadie sabe', cant: 1, bruto: 10, comision: 1, t: 1_800_000_000, pj: PJ },
+    ];
+    libro.publicadas = [{ id: NON_DISH, cant: 1, deposito: 300, t: 1, pj: PJ }];
+    libro.caducadas = [{ id: NON_DISH, cant: 1, t: 2, pj: PJ }];
+    libro.fabricadas = [
+      { id: NON_DISH, min: 1, max: 1, cant: 3, reactivos: [], t: 3, pj: PJ },
+      { id: DISH, min: 1, max: 1, cant: 1, reactivos: [], t: 4, pj: PJ },
+    ];
+    return libro;
+  }
+  const o = () => options({ isDish: (id) => id === DISH });
+
+  it('leaves non-dish sales, returns and crafts out of dishes, totals and talent', () => {
+    const stats = computeStats(mixed(), o());
+    expect(stats.dishes.map((d) => d.id)).toEqual([DISH]);
+    expect(stats.totals).toEqual({ units: 1, income: 950, cost: 0, lostDeposits: 0, profit: 950 });
+    expect(stats.nonDishSales).toBe(2);
+    expect(stats.unmatchedReturns).toBe(0);
+    expect(stats.talent).toEqual({ average: 0, samples: 1 });
+  });
+
+  it('leaves them out of the profit per day', () => {
+    const daily = dailyProfit(mixed(), o());
+    expect(daily.series.map((s) => s.key)).toEqual([String(DISH)]);
+    expect(daily.series[0]?.values).toEqual([950]);
   });
 });

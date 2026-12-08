@@ -11,7 +11,7 @@
  *   with a readable quantity uses one recipe craft / dishes per craft (estimated).
  * - Material cost of the dish = cost per dish × units sold (only the dishes actually sold).
  * - Profit = net income − material cost − lost deposits. Margin = profit / gross sales.
- * - Only dishes count: items that are a recipe product or appear in `fabricadas`.
+ * - Only cooking dishes count (`isDish`: products of the cooking recipes the app knows).
  */
 import { resolveId, type Libro } from './libro.js';
 import { lostDeposit, weightedCosts } from './stats.js';
@@ -36,6 +36,8 @@ export interface ProfitOptions {
   /** Spanish name (lower-case) -> id from the app's own data. */
   appNames: Map<string, number>;
   nameOf: (id: number) => string;
+  /** True for products of the cooking recipes the app knows. */
+  isDish: (id: number) => boolean;
 }
 
 export interface DishProfit {
@@ -135,8 +137,7 @@ function inFilter(e: { pj: string; t: number }, o: Pick<ProfitOptions, 'pj' | 'f
 /** Dishes ranked by realized profit (highest first). */
 export function dishProfits(libro: Libro, o: ProfitOptions): ProfitReport {
   const names = new Map([...o.appNames, ...libroNameIndex(libro)]);
-  const crafted = new Set(libro.fabricadas.map((f) => f.id).filter((id): id is number => !!id));
-  const isDish = (id: number) => crafted.has(id) || o.recipeOf(id) !== undefined;
+  const isDish = o.isDish;
   const costOf = materialCosts(libro, o);
   const dishes = new Map<number, DishProfit>();
   const dish = (id: number, nombre: string | undefined): DishProfit => {

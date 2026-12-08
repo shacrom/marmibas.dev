@@ -9,6 +9,7 @@
  * - Lost deposits: each expired/cancelled auction is matched to the latest earlier listing of the
  *   same item and character: deposito × returned / listed.
  * - Profit = income − cost of the dishes sold − lost deposits.
+ * - Only cooking dishes count (`isDish`); other sales, returns and crafts are left out.
  */
 import { resolveId, type Devuelta, type Libro, type Publicada } from './libro.js';
 
@@ -27,6 +28,8 @@ export interface StatsOptions {
   /** App's estimated profit per dish, by item id. */
   estimated: Map<number, number>;
   nameOf: (id: number) => string;
+  /** True for products of the cooking recipes the app knows. */
+  isDish: (id: number) => boolean;
 }
 
 export interface DishStats {
@@ -66,6 +69,8 @@ export interface Stats {
   talent: TalentMeasure;
   /** Returned auctions with no earlier listing to take the deposit from. */
   unmatchedReturns: number;
+  /** Sales left out: items that are not cooking dishes or could not be identified. */
+  nonDishSales: number;
   counts: { ventas: number; publicadas: number; compras: number; fabricadas: number; devueltas: number };
 }
 
@@ -169,7 +174,10 @@ export interface MoneyEvent {
   profit: number;
 }
 
-function collect(libro: Libro, o: StatsOptions): { dishes: Map<string, DishStats>; events: MoneyEvent[]; unmatched: number } {
+function collect(
+  libro: Libro,
+  o: StatsOptions
+): { dishes: Map<string, DishStats>; events: MoneyEvent[]; unmatched: number; nonDish: number } {
   const costs = dishCosts(libro, o.materials, o.marketPrice);
   const dishes = new Map<string, DishStats>();
   const events: MoneyEvent[] = [];
@@ -196,9 +204,15 @@ function collect(libro: Libro, o: StatsOptions): { dishes: Map<string, DishStats
     return d;
   };
 
+  let nonDish = 0;
   for (const v of libro.ventas) {
     if (!inFilter(v, o)) continue;
-    const d = dish(ledgerOf(v, libro, o));
+    const l = ledgerOf(v, libro, o);
+    if (l.id === null || !o.isDish(l.id)) {
+      nonDish++;
+      continue;
+    }
+    const d = dish(l);
     const income = v.bruto - v.comision;
     const cost = (d.costPerDish ?? 0) * v.cant;
     d.units += v.cant;
@@ -211,6 +225,7 @@ function collect(libro: Libro, o: StatsOptions): { dishes: Map<string, DishStats
   for (const r of [...libro.caducadas, ...libro.canceladas]) {
     if (!inFilter(r, o)) continue;
     const l = ledgerOf(r, libro, o);
+    if (l.id === null || !o.isDish(l.id)) continue;
     const lost = lostDeposit(r, l.id ?? undefined, libro.publicadas);
     if (lost === null) {
       unmatched++;
@@ -225,11 +240,11 @@ function collect(libro: Libro, o: StatsOptions): { dishes: Map<string, DishStats
     d.profit = d.income - d.cost - d.lostDeposits;
     d.profitPerDish = d.units > 0 ? d.profit / d.units : null;
   }
-  return { dishes, events, unmatched };
+  return { dishes, events, unmatched, nonDish };
 }
 
 export function computeStats(libro: Libro, o: StatsOptions): Stats {
-  const { dishes, unmatched } = collect(libro, o);
+  const { dishes, unmatched, nonDish } = collect(libro, o);
   const list = [...dishes.values()].sort((a, b) => b.profit - a.profit);
   const totals: Totals = { units: 0, income: 0, cost: 0, lostDeposits: 0, profit: 0 };
   for (const d of list) {
@@ -243,8 +258,9 @@ export function computeStats(libro: Libro, o: StatsOptions): Stats {
   return {
     dishes: list,
     totals,
-    talent: measureTalent(libro.fabricadas.filter((f) => inFilter(f, o))),
+    talent: measureTalent(libro.fabricadas.filter((f) => inFilter(f, o) && f.id !== undefined && o.isDish(f.id))),
     unmatchedReturns: unmatched,
+    nonDishSales: nonDish,
     counts: {
       ventas: count(libro.ventas),
       publicadas: count(libro.publicadas),
