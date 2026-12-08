@@ -251,62 +251,81 @@ async function fetchData(): Promise<void> {
 
 // ---------------------------------------------------------------- render: header
 
+const SETTINGS_OPEN_KEY = 'cocina-forever:settings-open';
+const FILES_NOTE = 'Se leen en tu navegador; no se suben a ningún sitio.';
+let settingsOpen = readFlag(SETTINGS_OPEN_KEY);
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(key, on ? '1' : '0');
+  } catch {
+    // Blocked storage: the section just starts closed next time.
+  }
+}
+
+const FACTION_LABEL: Record<Faction, string> = {
+  alliance: 'Alianza 5 %',
+  horde: 'Horda 5 %',
+  neutral: 'Blackwater 15 %',
+};
+
+/** One selector for region + realm set + faction: value "region|ruleset|faction". */
+function houseSelect(): string {
+  const sets = (data?.sets ?? []).filter((s) => !s.empty && s.ruleset).map((s) => [s.ruleset as string, s.label] as const);
+  if (!sets.some(([r]) => r === state.ruleset)) sets.unshift([state.ruleset, data?.ruleset === state.ruleset ? data.label : state.ruleset]);
+  const groups = ['eu', 'us'].map((region) => {
+    const options = sets.flatMap(([ruleset, label]) =>
+      (Object.keys(FACTION_LABEL) as Faction[]).map((f) => {
+        const selected = region === state.region && ruleset === state.ruleset && f === state.faction;
+        const text = `${region.toUpperCase()} · ${label} · ${FACTION_LABEL[f]}`;
+        return `<option value="${esc(`${region}|${ruleset}|${f}`)}" ${selected ? 'selected' : ''}>${esc(text)}</option>`;
+      })
+    );
+    return `<optgroup label="${region.toUpperCase()}">${options.join('')}</optgroup>`;
+  });
+  return `<select id="house" title="Región · reinos · subasta (comisión)">${groups.join('')}</select>`;
+}
+
 function renderHeader(): void {
   const characters = [...new Set([state.character, ...folderCharacters, ...Object.keys(state.known)])].filter(Boolean);
-  const sets = (data?.sets ?? []).filter((s) => !s.empty && s.ruleset);
-  const rulesetOptions = sets.length
-    ? sets.map((s) => `<option value="${esc(s.ruleset ?? '')}" ${s.ruleset === state.ruleset ? 'selected' : ''}>${esc(s.label)}</option>`).join('')
-    : `<option value="${esc(state.ruleset)}">${esc(state.ruleset)}</option>`;
-  const factions: [Faction, string][] = [
-    ['alliance', 'Alianza (5 %)'],
-    ['horde', 'Horda (5 %)'],
-    ['neutral', 'Neutral · Blackwater (15 %)'],
-  ];
-  const knownCount = knownFor(state).size;
-  const fromFile = (state.known[state.character]?.length ?? 0) > 0;
+  const numField = (id: string, label: string, title: string, value: number, attrs: string) =>
+    `<label${title ? ` title="${esc(title)}"` : ''}>${label}<input id="${id}" type="number" ${attrs} value="${value}"></label>`;
 
   $('#controls').innerHTML = `
-    <div class="ctl-group">
-      <label>Personaje
+    <div class="ctl-row">
+      <label class="recipe-only">Personaje
         <input id="character" list="characters" value="${esc(state.character)}" autocomplete="off">
         <datalist id="characters">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       </label>
-      <label>Región
-        <select id="region"><option value="eu" ${state.region === 'eu' ? 'selected' : ''}>EU</option><option value="us" ${state.region === 'us' ? 'selected' : ''}>US</option></select>
-      </label>
-      <label>Reinos<select id="ruleset">${rulesetOptions}</select></label>
-      <label>Subasta<select id="faction">${factions.map(([v, t]) => `<option value="${v}" ${v === state.faction ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      <label class="recipe-only">Subasta${houseSelect()}</label>
+      <label class="check recipe-only"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
+      <label class="check recipe-only"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
+      <span class="ctl-buttons recipe-only">
+        <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
+        <button id="clear" class="btn" type="button">Vaciar</button>
+      </span>
+      ${renderFiles()}
     </div>
-    <div class="ctl-group">
-      <label title="Legado Maestro cocinero: 10 % por rango de sacar un plato extra">Talento %
-        <input id="talent" type="number" min="0" max="50" step="10" value="${state.talent}"></label>
-      <label title="Parte de lo que se vende al día que quieres cubrir">Cuota %
-        <input id="share" type="number" min="1" max="100" value="${state.sharePercent}"></label>
-      <label>Máx. recetas/plato<input id="maxPerDish" type="number" min="1" max="1000" value="${state.maxPerDish}"></label>
-      <label title="Minutos que dura el Horno de hierro puesto">Horno min<input id="ovenMinutes" type="number" min="1" max="60" value="${state.ovenMinutes}"></label>
-      <label title="Segundos por receta (Cookie's Stirring Rod: −25 %)">s/receta<input id="secondsPerCraft" type="number" min="0.5" max="10" step="0.25" value="${state.secondsPerCraft}"></label>
-    </div>
-    <div class="ctl-group">
-      <label class="check"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
-      <label class="check"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
-      <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
-      <button id="clear" class="btn" type="button">Vaciar</button>
-    </div>
-    <div class="ctl-group files">
-      ${renderFolder()}
-      <label class="drop" id="drop">
-        <input id="files" type="file" accept=".lua,.json,text/plain,application/json" multiple hidden>
-        <span>📂 Arrastra aquí <b>CraftProfit.lua</b>, <b>Auctionator.lua</b> y/o <b>LibroDeSubasta.lua</b> (o pulsa para elegir)</span>
-        <small>Se leen en tu navegador; no se suben a ningún sitio.</small>
-      </label>
-      <div class="file-status">
-        <span>${fromFile ? '✔' : 'ℹ'} Recetas: ${knownCount} ${fromFile ? 'de CraftProfit.lua' : '(lista inicial; carga CraftProfit.lua para actualizarla)'}</span>
-        ${readTimes.size ? `<span>🕒 Leído: ${[...readTimes].map(([n, t]) => `${esc(n)} ${esc(fileTime(t))}`).join(' · ')}</span>` : ''}
-        ${scan ? `<span>✔ Escaneo de Auctionator del ${esc(fileTime(scan.fileTime * 1000))}</span>` : ''}
-        ${libroSize(libro) ? `<span>✔ Libro de Subasta: ${libroSize(libro)} apuntes</span>` : ''}
-        ${flash ? `<span class="flash">${esc(flash)}</span>` : ''}
+    <details id="settings" class="settings recipe-only" ${settingsOpen ? 'open' : ''}>
+      <summary>⚙️ Ajustes</summary>
+      <div class="ctl-row">
+        ${numField('talent', 'Talento %', 'Legado Maestro cocinero: 10 % por rango de sacar un plato extra', state.talent, 'min="0" max="50" step="10"')}
+        ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
+        ${numField('maxPerDish', 'Máx. recetas/plato', '', state.maxPerDish, 'min="1" max="1000"')}
+        ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
+        ${numField('secondsPerCraft', 's/receta', "Segundos por receta (Cookie's Stirring Rod: −25 %)", state.secondsPerCraft, 'min="0.5" max="10" step="0.25"')}
+        ${folder ? `<button id="folderChange" class="btn" type="button" title="Carpeta actual: ${esc(folder.name)}">📁 Cambiar carpeta</button>` : ''}
       </div>
-    </div>`;
+    </details>
+    ${renderFileStatus()}`;
 }
 
 function fileTime(ms: number): string {
@@ -317,41 +336,66 @@ function fileTime(ms: number): string {
     : `${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} ${time}`;
 }
 
-function renderFolder(): string {
+/** "🔄 Actualizar" (WoW folder, or the file picker where folders are not supported) + a file-picker icon. */
+function renderFiles(): string {
+  const input = '<input id="files" type="file" accept=".lua,.json,text/plain,application/json" multiple hidden>';
+  const pickTitle = `Elegir CraftProfit.lua, Auctionator.lua o LibroDeSubasta.lua (también puedes soltarlos en la página). ${FILES_NOTE}`;
   if (!folderSupported) {
-    return `<div class="folder folder-off">
-      <button class="btn" type="button" disabled>📁 Carpeta de WoW</button>
-      <small>Tu navegador no permite abrir carpetas (solo Chrome y Edge de escritorio). Arrastra los archivos aquí al lado.</small>
-    </div>`;
+    return `<span class="ctl-buttons files">${input}
+      <button id="filesPick" class="btn btn-gold" type="button" title="${esc(pickTitle)}">🔄 Actualizar</button></span>`;
   }
   const status = !folder
-    ? 'Elige una vez tu carpeta <b>WTF</b> de WoW; luego basta con pulsar Actualizar tras un /reload.'
+    ? 'Elige una vez tu carpeta WTF de WoW; luego basta con pulsar Actualizar tras un /reload.'
     : folderGranted
-      ? `Carpeta: <b>${esc(folder.name)}</b>`
-      : `Carpeta: <b>${esc(folder.name)}</b> · pulsa Actualizar para volver a dar permiso`;
-  return `<div class="folder">
-    <div class="folder-buttons">
-      <button id="folderRefresh" class="btn btn-gold" type="button" ${folderBusy ? 'disabled' : ''}>🔄 Actualizar</button>
-      ${folder ? '<button id="folderChange" class="btn" type="button">Cambiar carpeta</button>' : ''}
-    </div>
-    <small>${status}</small>
-  </div>`;
+      ? `Relee la carpeta ${folder.name}.`
+      : `Carpeta ${folder.name}: pulsa para volver a dar permiso.`;
+  return `<span class="ctl-buttons files">${input}
+    <button id="folderRefresh" class="btn btn-gold" type="button" title="${esc(`${status} ${FILES_NOTE}`)}" ${folderBusy ? 'disabled' : ''}>🔄 Actualizar</button>
+    <button id="filesPick" class="btn btn-icon" type="button" title="${esc(pickTitle)}" aria-label="Elegir archivos">📂</button></span>`;
+}
+
+/** One small muted line: recipes known, last read, history size and the last message. */
+function renderFileStatus(): string {
+  const knownCount = knownFor(state).size;
+  const fromFile = (state.known[state.character]?.length ?? 0) > 0;
+  const lastRead = Math.max(0, ...readTimes.values());
+  const parts = [
+    `<span class="recipe-only">${knownCount} recetas${fromFile ? '' : ' (lista inicial)'}</span>`,
+    lastRead ? `<span>leído ${esc(fileTime(lastRead))}</span>` : '',
+    libroSize(libro) ? `<span>Libro ${libroSize(libro)} apuntes</span>` : '',
+    flash ? `<span class="flash">${esc(flash)}</span>` : '',
+  ].filter(Boolean);
+  const details = [
+    fromFile ? `Recetas de CraftProfit.lua (${state.character})` : 'Lista inicial de recetas: carga CraftProfit.lua para actualizarla',
+    ...[...readTimes].map(([n, t]) => `${n} ${fileTime(t)}`),
+    scan ? `Escaneo de Auctionator del ${fileTime(scan.fileTime * 1000)}` : '',
+    folder ? `Carpeta: ${folder.name}` : '',
+  ].filter(Boolean);
+  return `<p class="file-status" title="${esc(details.join('\n'))}">${parts.join('')}</p>`;
+}
+
+function shortUtc(unix: number): string {
+  if (!unix) return '—';
+  const d = new Date(unix * 1000);
+  const time = d.toLocaleTimeString('es-ES', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' });
+  return d.toISOString().slice(0, 10) === new Date().toISOString().slice(0, 10) ? `${time} UTC` : timeUtc(unix);
 }
 
 function renderSource(): void {
   const el = $('#source');
   const credit = `<a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Data by Umbral Market</a>`;
   if (!data) {
+    el.removeAttribute('title');
     el.innerHTML = `${loadError ? `<span class="err">⚠ ${esc(loadError)}</span>` : 'Cargando precios…'} · ${credit}`;
     return;
   }
   const faction = { alliance: 'Alianza', horde: 'Horda', neutral: 'Blackwater' }[data.faction];
+  el.title = `Volcado de Blizzard: ${timeUtc(data.updated)} · Umbral Market: leído ${timeLocal(data.scanned)}, en caché ${timeLocal(data.fetchedAt)} · casa ${data.house}`;
   el.innerHTML = `
-    <span>Precios: volcado de Blizzard de las <b>${timeUtc(data.updated)}</b> · ${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction} (casa ${data.house})</span>
-    <span>Fuente: Umbral Market (leído ${timeLocal(data.scanned)}, en caché ${timeLocal(data.fetchedAt)})</span>
+    <span>🕒 <b>${shortUtc(data.updated)}</b></span><span class="sep"> · </span><span>${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction}</span>
     ${renderScanSource()}
-    ${loadError ? `<span class="err">⚠ ${esc(loadError)} — mostrando los últimos datos</span>` : ''}
-    ${credit}`;
+    ${loadError ? `<span class="sep"> · </span><span class="err" title="${esc(loadError)}">⚠ datos antiguos</span>` : ''}
+    <span class="sep"> · </span>${credit}`;
 }
 
 function renderScanSource(): string {
@@ -364,8 +408,7 @@ function renderScanSource(): string {
           .join('')}</select>`
       : '';
   const none = candidates.length === 0 ? ' <span class="err">sin precios legibles</span>' : '';
-  return `<span class="scan-line">Tu escaneo <b>${esc(fileTime(scan.fileTime * 1000))}</b> · Umbral <b>${timeLocal(data.updated)}</b>${none} ${picker}
-      <button id="scanClear" class="link" type="button">Quitar escaneo</button></span>`;
+  return `<span class="sep"> · </span><span class="scan-line">Tu escaneo <b>${esc(fileTime(scan.fileTime * 1000))}</b>${none} ${picker}<button id="scanClear" class="link" type="button" title="Quitar escaneo" aria-label="Quitar escaneo">✕</button></span>`;
 }
 
 // ---------------------------------------------------------------- render: table
@@ -605,7 +648,7 @@ function statsToolbar(): string {
 
 function libroEmpty(): string {
   return `<p class="chart-empty">${
-    libroLoaded ? 'Aún no hay datos del Libro de Subasta. Pulsa 🔄 Actualizar o arrastra <b>LibroDeSubasta.lua</b>.' : 'Cargando historial…'
+    libroLoaded ? 'Aún no hay datos del Libro de Subasta. Pulsa 🔄 Actualizar o suelta <b>LibroDeSubasta.lua</b> en la página.' : 'Cargando historial…'
   }</p>`;
 }
 
@@ -767,7 +810,7 @@ function ingestAuctionator(file: ReadFile): string {
   const { key, candidates } = activeScan();
   const realm = parsed.realms.find((r) => r.key === key);
   if (realm) return `Auctionator: ${Object.keys(realm.items).length} precios de cocina (${realm.key})`;
-  if (candidates.length > 1) return 'Auctionator: elige el reino del escaneo arriba a la derecha';
+  if (candidates.length > 1) return 'Auctionator: elige el reino del escaneo arriba';
   return 'Auctionator: no hay precios legibles en el archivo';
 }
 
@@ -900,10 +943,11 @@ function bind(): void {
       return;
     }
     if (t.id === 'character') state.character = t.value.trim() || DEFAULT_CHARACTER;
-    else if (t.id === 'region' || t.id === 'ruleset' || t.id === 'faction') {
-      if (t.id === 'region') state.region = t.value;
-      if (t.id === 'ruleset') state.ruleset = t.value;
-      if (t.id === 'faction') state.faction = t.value as Faction;
+    else if (t.id === 'house') {
+      const [region = state.region, ruleset = state.ruleset, faction = state.faction] = t.value.split('|');
+      state.region = region;
+      state.ruleset = ruleset;
+      state.faction = faction as Faction;
       persist();
       void fetchData();
       return;
@@ -921,6 +965,8 @@ function bind(): void {
       flash = picks.size ? `Sugeridas ${picks.size} recetas` : 'Nada que sugerir con estos precios';
       persist();
       renderAll();
+    } else if (t.id === 'filesPick') {
+      $<HTMLInputElement>('#files').click();
     } else if (t.id === 'folderRefresh' || t.id === 'folderChange') {
       void refreshFromFolder(t.id === 'folderChange');
     } else if (t.id === 'clear') {
@@ -930,19 +976,18 @@ function bind(): void {
       renderAll();
     }
   });
-  const drop = () => $('#drop');
-  controls.addEventListener('dragover', (e) => {
-    if (!(e.target as HTMLElement).closest('#drop')) return;
-    e.preventDefault();
-    drop().classList.add('over');
-  });
-  controls.addEventListener('dragleave', () => drop()?.classList.remove('over'));
-  controls.addEventListener('drop', (e) => {
-    if (!(e.target as HTMLElement).closest('#drop')) return;
-    e.preventDefault();
-    drop().classList.remove('over');
-    if (e.dataTransfer?.files.length) void handleFiles(e.dataTransfer.files);
-  });
+  // <details> "toggle" does not bubble: listen in the capture phase.
+  controls.addEventListener(
+    'toggle',
+    (e) => {
+      const t = e.target as HTMLDetailsElement;
+      if (t.id !== 'settings' || t.open === settingsOpen) return;
+      settingsOpen = t.open;
+      writeFlag(SETTINGS_OPEN_KEY, settingsOpen);
+    },
+    true
+  );
+  bindPageDrop();
 
   $('#source').addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id !== 'scanClear') return;
@@ -1044,6 +1089,36 @@ function bind(): void {
       persist();
       renderAll();
     }
+  });
+}
+
+/** The whole page accepts dropped player files; an overlay shows while dragging files over it. */
+function bindPageDrop(): void {
+  const overlay = $('#dropOverlay');
+  let depth = 0;
+  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  window.addEventListener('dragenter', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    overlay.hidden = false;
+  });
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  window.addEventListener('dragleave', (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) overlay.hidden = true;
+  });
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    overlay.hidden = true;
+    if (e.dataTransfer?.files.length) void handleFiles(e.dataTransfer.files);
   });
 }
 

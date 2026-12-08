@@ -36,7 +36,8 @@ re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.l
 `/reload`. The install folder,
 `WTF/Account`, an account folder or a `SavedVariables` folder are accepted too. With several
 characters, the one in the character selector is read. Firefox, Safari and mobile keep
-drag-and-drop only.
+the file picker and drag-and-drop only: the whole page accepts dropped `.lua` files.
+Chrome refuses folders inside `Program Files`, so the game must live elsewhere to use the folder.
 
 ## Auctionator scan prices
 
@@ -54,7 +55,7 @@ keeps only the cooking item ids in `localStorage` (`cocina-forever:scan`).
 - Scan time: the file's `lastModified` (the `/reload`). Per item: the fork's `s` timestamp if
   present; else the file time when the item's latest history day is the file's day; else the
   end of that older day.
-- The header shows `Tu escaneo HH:MM · Umbral HH:MM` and **Quitar escaneo**; prices in the table
+- The price line shows `Tu escaneo HH:MM` and a **✕** (Quitar escaneo); prices in the table
   and shopping list carry a small `escaneo` / `Umbral` marker while a scan is loaded.
 
 ### Assumed file format (pending validation with a real file)
@@ -111,8 +112,18 @@ The owner's own addon writes `WTF/Account/<account>/SavedVariables/LibroDeSubast
 
 ## Tutorial
 
-The header's **❓ Cómo se usa** button opens a six-step `<dialog>`. It opens by itself on the
-first visit; closing it stores `cocina-forever:tutorial-seen` in `localStorage`.
+The header's **❓** button (title "Cómo se usa") opens an eight-step `<dialog>`. It opens by itself
+on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localStorage`.
+
+## Header and controls
+
+- One price line: dump time (UTC), house and the **Data by Umbral Market** link; the read/cache
+  times and the house id are in its tooltip.
+- Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
+  the two filters, **✨ Sugerir**, **Vaciar**, **🔄 Actualizar** and a 📂 file picker.
+- **⚙️ Ajustes** (talent, share, max recipes per dish, oven minutes, seconds per recipe) is
+  collapsed; its open state is kept in `localStorage` (`cocina-forever:settings-open`).
+- File status is one small muted line; details are in its tooltip.
 
 ## Environment
 

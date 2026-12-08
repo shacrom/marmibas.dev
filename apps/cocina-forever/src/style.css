@@ -63,30 +63,22 @@ h2 {
 
 .top {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 8px 24px;
-  padding: 16px 16px 8px;
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 16px 8px;
 }
 
-.sub {
-  margin: 2px 0 0;
-  color: var(--muted);
-}
-
-.top-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+.top h1 {
+  flex: none;
 }
 
 .source {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
   color: var(--muted);
   font-size: 12.5px;
   text-align: right;
@@ -94,6 +86,10 @@ h2 {
 
 .source b {
   color: var(--text);
+}
+
+.sep {
+  white-space: pre;
 }
 
 .credit {
@@ -109,20 +105,50 @@ h2 {
 
 .controls {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px 18px;
+  flex-direction: column;
+  gap: 6px;
   margin: 0 16px 14px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   background: linear-gradient(var(--panel-2), var(--panel));
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
-.ctl-group {
+.ctl-row {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 8px 12px;
+}
+
+.ctl-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.ctl-buttons.files {
+  margin-left: auto;
+}
+
+#house {
+  max-width: 100%;
+}
+
+.settings > summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 2px 0;
+}
+
+.settings > summary:hover,
+.settings[open] > summary {
+  color: var(--gold-soft);
+}
+
+.settings .ctl-row {
+  padding-top: 6px;
 }
 
 .controls label {
@@ -196,44 +222,41 @@ a:focus-visible {
   font-weight: 600;
 }
 
-.files {
-  flex: 1 1 100%;
-  align-items: stretch;
-}
-
-.drop {
-  flex: 1 1 320px;
-  flex-direction: column;
-  justify-content: center;
-  border: 1.5px dashed var(--border) !important;
-  border-radius: var(--radius);
-  padding: 10px 12px;
-  cursor: pointer;
-  color: var(--text) !important;
-  font-size: 13px !important;
-}
-
-.drop.over {
-  border-color: var(--gold) !important;
-  background: #2a2010;
-}
-
-.drop small {
-  color: var(--muted);
+.btn-icon {
+  padding: 6px 9px;
+  min-width: 34px;
 }
 
 .file-status {
-  flex: 1 1 320px;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12.5px;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 0;
+  font-size: 12px;
   color: var(--muted);
-  justify-content: center;
+}
+
+.file-status:empty {
+  display: none;
 }
 
 .flash {
   color: var(--gold);
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(12, 10, 7, 0.82);
+  border: 3px dashed var(--gold);
+  color: var(--gold);
+  font: 700 1.4rem Cinzel, Georgia, serif;
+  text-align: center;
+  pointer-events: none;
 }
 
 /* ------------------------------------------------------------ layout */
@@ -255,6 +278,8 @@ a:focus-visible {
 
 .recipes {
   overflow-x: auto;
+  /* Containing block for the absolute .sr-only money labels, so they stay inside the scroller. */
+  position: relative;
 }
 
 .shopping {
@@ -572,14 +597,44 @@ button.link {
 
 @media (max-width: 640px) {
   .top {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-wrap: wrap;
   }
 
-  .top-right,
+  .top h1 {
+    font-size: 1.35rem;
+    flex: 1 1 auto;
+  }
+
   .source {
-    align-items: flex-start;
+    order: 3;
+    flex-basis: 100%;
+    justify-content: flex-start;
     text-align: left;
+  }
+
+  .ctl-buttons.files {
+    margin-left: 0;
+  }
+
+  .controls > .ctl-row > label:not(.check) {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+
+  .controls > .ctl-row > label:first-child {
+    flex: 0 1 120px;
+  }
+
+  #house {
+    width: 100%;
+  }
+
+  .controls label.check {
+    min-height: 28px;
+  }
+
+  #character {
+    width: 100%;
   }
 
   .controls input[type='number'] {
@@ -594,27 +649,6 @@ button.link {
   td.name {
     min-width: 170px;
   }
-}
-
-.folder {
-  flex: 0 1 260px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.folder-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.folder-off .btn {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ------------------------------------------------------------ tutorial */
@@ -702,16 +736,17 @@ button.link {
 }
 
 .scan-line {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .scan-line select {
   max-width: 100%;
   font-size: 12px;
+  min-height: 26px;
+  padding: 2px 6px;
 }
 
 /* ------------------------------------------------------------ tabs, stats and charts */
@@ -740,8 +775,8 @@ button.link {
   background: var(--panel);
 }
 
-/* Outside Recetas only the file loader stays visible. */
-body:not([data-tab='recetas']) .controls .ctl-group:not(.files) {
+/* Outside Recetas only the file buttons and status stay visible. */
+body:not([data-tab='recetas']) .controls .recipe-only {
   display: none;
 }
 
@@ -805,6 +840,7 @@ body:not([data-tab='recetas']) .controls .ctl-group:not(.files) {
 
 .table-wrap {
   overflow-x: auto;
+  position: relative;
 }
 
 .stats-table td.name {
