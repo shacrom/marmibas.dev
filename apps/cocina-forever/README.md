@@ -29,6 +29,14 @@ and the Iron Oven station from wow.gg. The server resolves any id missing from i
 `CraftProfit.lua` (known recipes) and `BagBrother.lua` (bags and bank) are read in the
 browser with a small Lua table reader and kept in `localStorage`. They are never uploaded.
 
+In Chrome and Edge (desktop) the owner can grant read access to the WoW `WTF` folder once
+(File System Access API). The directory handle is kept in IndexedDB, and **🔄 Actualizar**
+re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua` and
+`WTF/Account/<account>/SavedVariables/BagBrother.lua` after a `/reload`. The install folder,
+`WTF/Account`, an account folder or a `SavedVariables` folder are accepted too. With several
+characters, the one in the character selector is read. `Auctionator.lua` is only detected for
+now (price reading pending). Firefox, Safari and mobile keep drag-and-drop only.
+
 ## Environment
 
 | Variable      | Required | Purpose                                                        |
@@ -40,7 +48,7 @@ browser with a small Lua table reader and kept in `localStorage`. They are never
 ```sh
 npm install
 npm run dev        # Vite + local /api handlers against the live Umbral API
-npm test           # Lua reader, parsers, calculations, Auctionator export, refresh logic
+npm test           # Lua reader, parsers, WTF folder discovery, calculations, Auctionator export, refresh logic
 npm run typecheck
 npm run build
 ```
