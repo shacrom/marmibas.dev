@@ -343,6 +343,29 @@ export function tickedPlan(plan: Map<number, number>, ticked: Iterable<number>):
 }
 
 /**
+ * «Coste/plato»: what one dish costs you, ingredients plus the oven share, spread over the dishes a
+ * craft gives (talent included). Null when the cost is incomplete or a craft gives nothing.
+ */
+export function costPerDish(row: Pick<RecipeRow, 'cost' | 'ovenCost' | 'dishes' | 'complete'>): number | null {
+  if (!row.complete || !(row.dishes > 0)) return null;
+  return (row.cost + row.ovenCost) / row.dishes;
+}
+
+/**
+ * «Vender desde»: the lowest price per dish that still covers the cost after the auction cut.
+ * Selling below it loses money.
+ */
+export function breakEvenPrice(
+  row: Pick<RecipeRow, 'cost' | 'ovenCost' | 'dishes' | 'complete'>,
+  fee: number
+): number | null {
+  const unit = costPerDish(row);
+  if (unit === null || fee >= 1) return null;
+  // Rounded up to whole copper: one copper less would already lose money.
+  return Math.ceil(unit / (1 - fee));
+}
+
+/**
  * «Ganancia total» of a row: the profit per craft the table shows times the crafts planned.
  * Null when nothing is planned or the profit is unknown.
  */

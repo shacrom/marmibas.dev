@@ -21,6 +21,8 @@ import {
   tickedProfit,
   totalProfit,
   fillPlan,
+  costPerDish,
+  breakEvenPrice,
   unitPrice,
   type PriceContext,
 } from '../src/core/calc.js';
@@ -303,5 +305,24 @@ describe('fillPlan («Hacer» para todas)', () => {
     const plan = { '1': 5 };
     fillPlan(plan, [1], 50);
     expect(plan).toEqual({ '1': 5 });
+  });
+});
+
+describe('Coste/plato y Vender desde', () => {
+  // Trucha de cabeza de mitril: 1 cruda (129c) -> 1,4 platos con el talento del 40 %.
+  const trucha = { cost: 129, ovenCost: 0, dishes: 1.4, complete: true };
+  it('reparte el coste (y el horno) entre los platos que salen', () => {
+    expect(costPerDish(trucha)).toBeCloseTo(92.14, 2);
+    expect(costPerDish({ cost: 100, ovenCost: 40, dishes: 2, complete: true })).toBe(70);
+  });
+  it('el precio mínimo cubre el coste tras la comisión y se redondea hacia arriba', () => {
+    expect(breakEvenPrice(trucha, 0.05)).toBe(97);
+    const min = breakEvenPrice(trucha, 0.05) as number;
+    expect(profitPerCraft(1.4, min, 0.05, 129, 0)).toBeGreaterThanOrEqual(0);
+    expect(profitPerCraft(1.4, min - 1, 0.05, 129, 0)).toBeLessThan(0);
+  });
+  it('sin coste completo o sin platos no da precio', () => {
+    expect(costPerDish({ ...trucha, complete: false })).toBeNull();
+    expect(breakEvenPrice({ ...trucha, dishes: 0 }, 0.05)).toBeNull();
   });
 });
