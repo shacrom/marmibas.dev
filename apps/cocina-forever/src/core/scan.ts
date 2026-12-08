@@ -3,7 +3,7 @@
  *
  * Format assumed from Auctionator's source (fiote/AuctionatorForever @ f230af8, a WoW Forever
  * fork of Auctionator; Source/Variables/Main.lua, Source/Database/Mixin.lua,
- * Source_LegacyAH/Variables/Main.lua). Pending validation with a real file:
+ * Source_LegacyAH/Variables/Main.lua):
  *
  *   AUCTIONATOR_PRICE_DATABASE = {
  *     ["__dbversion"] = 8,
@@ -19,6 +19,11 @@
  *     },
  *     ["<Other realm>"] = "<CBOR bytes>",          -- realms not in use are serialized
  *   }
+ *
+ * Official Auctionator (verified with version 359 on WoW Forever, Source/Variables/Main.lua)
+ * serializes the current realm too on logout, in parts of up to 10000 items written by
+ * C_EncodingUtil.SerializeCBOR: `["PvP Alliance"] = { "<CBOR>", "<CBOR>", serialized = true }`.
+ * Each part is a map of item key -> { m, a, h, l }, with days as text keys and no `s`.
  *
  * Days are floor((time() - SCAN_DAY_0) / 86400), SCAN_DAY_0 = local 2020-01-01 00:00. On clients
  * with C_EncodingUtil even the current realm is written as CBOR on logout, so CBOR strings are
@@ -179,6 +184,26 @@ function asTable(value: LuaValue | unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
 }
 
+/**
+ * A realm's items. Official Auctionator (C_EncodingUtil clients) writes a realm on logout as
+ * `{ "<CBOR part>", "<CBOR part>", ..., serialized = true }`, each part a map of up to 10000
+ * items; parts are merged like its DeserializeParts. Older files hold one CBOR string or a
+ * plain table.
+ */
+function realmTable(value: LuaValue | unknown, depth = 0): Record<string, unknown> | null {
+  const table = asTable(value);
+  if (!table || depth > 4 || !table.serialized) return table;
+  const result: Record<string, unknown> = {};
+  let read = 0;
+  for (let i = 1; table[String(i)] !== undefined; i++) {
+    const part = realmTable(table[String(i)], depth + 1);
+    if (!part) continue;
+    Object.assign(result, part);
+    read++;
+  }
+  return read ? result : null;
+}
+
 // ---------------------------------------------------------------- parse
 
 function latestDay(history: unknown): number | null {
@@ -224,7 +249,7 @@ export function parseAuctionator(text: string, opts: ParseOptions): AuctionatorS
       continue;
     }
     const key = fixUtf8(rawKey);
-    const table = asTable(value);
+    const table = realmTable(value);
     if (!table) {
       scan.unreadable.push(key);
       continue;
