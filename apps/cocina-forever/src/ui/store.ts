@@ -18,7 +18,10 @@ export interface UiState {
   faction: Faction;
   talent: number;
   sharePercent: number;
-  maxPerDish: number;
+  /** Optional manual cap on crafts per dish; null = automatic limit only. */
+  maxPerDish: number | null;
+  /** Optional gold budget for ✨ Sugerir (gold); null = no budget. */
+  budgetGold: number | null;
   ovenMinutes: number;
   secondsPerCraft: number;
   onlyKnown: boolean;
@@ -54,7 +57,8 @@ export const DEFAULT_STATE: UiState = {
   faction: 'alliance',
   talent: 40,
   sharePercent: 10,
-  maxPerDish: 200,
+  maxPerDish: null,
+  budgetGold: null,
   ovenMinutes: 5,
   secondsPerCraft: 3,
   onlyKnown: false,
@@ -81,7 +85,10 @@ export function loadState(): UiState {
       delete stored.bags;
       localStorage.setItem(KEY, JSON.stringify(stored));
     }
-    return { ...structuredClone(DEFAULT_STATE), ...stored };
+    const state = { ...structuredClone(DEFAULT_STATE), ...stored };
+    // Before the automatic limit (no budgetGold yet) 200 was the fixed default: no manual cap now.
+    if (!('budgetGold' in stored) && stored.maxPerDish === 200) state.maxPerDish = null;
+    return state;
   } catch {
     return structuredClone(DEFAULT_STATE);
   }

@@ -27,6 +27,7 @@ import {
   type Libro,
   type ListName,
 } from './core/libro.js';
+import { limitText, salesPaces } from './core/limit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml } from './core/money.js';
 import { parseCraftProfit } from './core/savedvars.js';
@@ -296,8 +297,8 @@ function houseSelect(): string {
 
 function renderHeader(): void {
   const characters = [...new Set([state.character, ...folderCharacters, ...Object.keys(state.known)])].filter(Boolean);
-  const numField = (id: string, label: string, title: string, value: number, attrs: string) =>
-    `<label${title ? ` title="${esc(title)}"` : ''}>${label}<input id="${id}" type="number" ${attrs} value="${value}"></label>`;
+  const numField = (id: string, label: string, title: string, value: number | null, attrs: string) =>
+    `<label${title ? ` title="${esc(title)}"` : ''}>${label}<input id="${id}" type="number" ${attrs} value="${value ?? ''}"></label>`;
 
   $('#controls').innerHTML = `
     <div class="ctl-row">
@@ -319,7 +320,8 @@ function renderHeader(): void {
       <div class="ctl-row">
         ${numField('talent', 'Talento %', 'Legado Maestro cocinero: 10 % por rango de sacar un plato extra', state.talent, 'min="0" max="50" step="10"')}
         ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
-        ${numField('maxPerDish', 'Máx. recetas/plato', '', state.maxPerDish, 'min="1" max="1000"')}
+        ${numField('maxPerDish', 'Máx. recetas/plato', 'Vacío = límite automático: ventas del mercado × Cuota, o tu ritmo de ventas (Libro de Subasta)', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
+        ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
         ${numField('secondsPerCraft', 's/receta', "Segundos por receta (Cookie's Stirring Rod: −25 %)", state.secondsPerCraft, 'min="0.5" max="10" step="0.25"')}
         ${folder ? `<button id="folderChange" class="btn" type="button" title="Carpeta actual: ${esc(folder.name)}">📁 Cambiar carpeta</button>` : ''}
@@ -423,6 +425,11 @@ function computeRows(): RecipeRow[] {
     ovenRecipes: new Set(STATIC_DATA.ovenRecipes),
     ctx: priceContext(),
     settings: settings(),
+    paces: salesPaces(libro, {
+      character: state.character === DEFAULT_CHARACTER ? null : state.character,
+      now: Math.floor(Date.now() / 1000),
+      appNames: appNameIndex(STATIC_DATA.items),
+    }),
   });
   return rowsCache;
 }
@@ -487,7 +494,7 @@ function renderTable(): void {
       ].join('');
       const learn = r.known ? '' : `<div class="learn">Se aprende: ${esc(learnText(r.product, r.recipe.taughtBy))}</div>`;
       return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
-        <td class="num"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
+        <td class="num" title="${esc(limitText(r.limit, r.cap))}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
         <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
@@ -924,12 +931,19 @@ async function restoreFolder(): Promise<void> {
 // ---------------------------------------------------------------- events
 
 function numberInput(id: string, value: string): void {
+  if (id === 'maxPerDish' || id === 'budgetGold') {
+    // Optional fields: empty (or not a positive number) clears them.
+    const n = Number(value);
+    const v = value.trim() === '' || !Number.isFinite(n) || n <= 0 ? null : n;
+    if (id === 'maxPerDish') state.maxPerDish = v === null ? null : Math.max(1, Math.min(10000, Math.floor(v)));
+    else state.budgetGold = v === null ? null : Math.min(1_000_000, Math.round(v * 10000) / 10000);
+    return;
+  }
   const v = Number(value);
   if (!Number.isFinite(v)) return;
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   if (id === 'talent') state.talent = clamp(v, 0, 50);
   if (id === 'share') state.sharePercent = clamp(v, 1, 100);
-  if (id === 'maxPerDish') state.maxPerDish = clamp(Math.floor(v), 1, 1000);
   if (id === 'ovenMinutes') state.ovenMinutes = clamp(v, 1, 60);
   if (id === 'secondsPerCraft') state.secondsPerCraft = clamp(v, 0.5, 10);
 }
@@ -960,9 +974,10 @@ function bind(): void {
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t.id === 'suggest') {
-      const picks = suggest(rowsCache);
+      const picks = suggest(rowsCache, 5, state.budgetGold === null ? null : Math.round(state.budgetGold * 10000));
       state.plan = Object.fromEntries(picks);
-      flash = picks.size ? `Sugeridas ${picks.size} recetas` : 'Nada que sugerir con estos precios';
+      const budget = state.budgetGold === null ? '' : ` (máx. ${num(state.budgetGold, 2)} oro)`;
+      flash = picks.size ? `Sugeridas ${picks.size} recetas${budget}` : `Nada que sugerir con estos precios${budget}`;
       persist();
       renderAll();
     } else if (t.id === 'filesPick') {

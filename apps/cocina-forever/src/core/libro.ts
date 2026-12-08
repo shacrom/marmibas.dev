@@ -37,6 +37,8 @@ export interface Venta {
   deposito?: number;
   neto?: number;
   comprador?: string;
+  /** Sale time when the addon recorded it (the mail arrives later, at `t`). */
+  tventa?: number;
   t: number;
   pj: string;
 }
@@ -179,6 +181,7 @@ export function parseLibro(text: string): Libro {
       deposito: num(r.deposito),
       neto: num(r.neto),
       comprador: str(r.comprador),
+      tventa: num(r.tventa),
       ...base(r),
     })
   );

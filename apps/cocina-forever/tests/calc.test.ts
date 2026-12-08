@@ -72,10 +72,16 @@ describe('basic formulas', () => {
     expect(stockLevel(3.5)).toBe('red');
   });
 
-  it('suggested crafts = min(max, floor(spd × share / dishes)), oven capped to one oven', () => {
-    expect(suggestedCrafts(1000, 1.4, DEFAULT_SETTINGS, false)).toBe(71);
-    expect(suggestedCrafts(100000, 1, DEFAULT_SETTINGS, false)).toBe(200);
-    expect(suggestedCrafts(100000, 1, DEFAULT_SETTINGS, true)).toBe(100);
+  it('suggested crafts = floor(limit dishes / dishes per recipe), oven capped to one oven', () => {
+    expect(suggestedCrafts(100, 1.4, DEFAULT_SETTINGS, false)).toBe(71);
+    expect(suggestedCrafts(10000, 1, DEFAULT_SETTINGS, false)).toBe(10000);
+    expect(suggestedCrafts(10000, 1, DEFAULT_SETTINGS, true)).toBe(100);
+  });
+
+  it('applies the optional manual cap only when set', () => {
+    expect(DEFAULT_SETTINGS.maxPerDish).toBeNull();
+    expect(suggestedCrafts(10000, 1, { ...DEFAULT_SETTINGS, maxPerDish: 200 }, false)).toBe(200);
+    expect(suggestedCrafts(10000, 1, { ...DEFAULT_SETTINGS, maxPerDish: null }, false)).toBe(10000);
   });
 });
 
@@ -149,6 +155,22 @@ describe('rows, suggest and shopping list', () => {
     expect([...picks.keys()]).toEqual([100, 200]);
     expect(picks.get(100)).toBe(71);
     expect(picks.get(200)).toBe(21);
+  });
+
+  it('uses your real sales pace when the Libro de Subasta has one', () => {
+    const paces = new Map([[100, { sales: 5, units: 70, perDay: 10, returned: 0, sellThrough: 1 }]]);
+    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, paces });
+    const r100 = real.find((r) => r.product === 100);
+    expect(r100?.limit.source).toBe('real');
+    expect(r100?.suggested).toBe(Math.floor((10 * 1.2) / 1.4));
+    expect(real.find((r) => r.product === 200)?.limit.source).toBe('market');
+  });
+
+  it('stops adding crafts once the gold budget is spent, partially filling the last dish', () => {
+    // 100 costs 100 per craft (71 suggested), 200 costs 200 + 30 oven per craft (21 suggested).
+    expect([...suggest(rows, 5, 8000)]).toEqual([[100, 71], [200, 3]]);
+    expect([...suggest(rows, 5, 5000)]).toEqual([[100, 50]]);
+    expect([...suggest(rows, 5, null)]).toEqual([[100, 71], [200, 21]]);
   });
 
   it('buys the full quantity and adds the ovens needed', () => {

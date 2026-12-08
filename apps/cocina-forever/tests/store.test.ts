@@ -26,4 +26,15 @@ describe('loadState', () => {
     expect(state).not.toHaveProperty('bags');
     expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).toEqual({ character: 'Thrall' });
   });
+
+  it('migrates the old fixed Máx. recetas/plato of 200 to no manual cap, once', () => {
+    const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ maxPerDish: 200 }) });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    expect(loadState()).toMatchObject({ maxPerDish: null, budgetGold: null });
+    // A cap of 200 chosen after the migration (budgetGold present) is kept.
+    storage.data.set('cocina-forever:v1', JSON.stringify({ maxPerDish: 200, budgetGold: null }));
+    expect(loadState().maxPerDish).toBe(200);
+    storage.data.set('cocina-forever:v1', JSON.stringify({ maxPerDish: 50 }));
+    expect(loadState().maxPerDish).toBe(50);
+  });
 });
