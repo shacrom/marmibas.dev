@@ -304,6 +304,12 @@ export interface ShoppingList {
   totals: { spend: number; dishes: number; revenue: number; profit: number };
 }
 
+/** The part of a plan (product id -> crafts) the owner ticked to count for the shopping list. */
+export function tickedPlan(plan: Map<number, number>, ticked: Iterable<number>): Map<number, number> {
+  const on = new Set(ticked);
+  return new Map([...plan].filter(([product]) => on.has(product)));
+}
+
 /** Builds the shopping list for a plan (product id -> crafts): the full quantity to buy. */
 export function shoppingList(
   rows: RecipeRow[],

@@ -7,6 +7,7 @@ import {
   OVEN_ITEM_ID,
   shoppingList,
   suggest,
+  tickedPlan,
   type PriceContext,
   type RecipeRow,
   type Settings,
@@ -40,6 +41,8 @@ import {
   saveCachedData,
   saveScan,
   saveState,
+  setTicked,
+  tickedFor,
   type StoredScan,
   type SortKey,
   type UiState,
@@ -154,6 +157,23 @@ function plan(): Map<number, number> {
       .map(([k, v]) => [Number(k), Math.max(0, Math.floor(v))] as [number, number])
       .filter(([, v]) => v > 0)
   );
+}
+
+/** The plan limited to the recipes ticked for the shopping list. */
+function shoppingPlan(): Map<number, number> {
+  return tickedPlan(plan(), tickedFor(state));
+}
+
+/** Header checkbox: checked when every recipe with «Hacer» is ticked, mixed when only some are. */
+function syncTickAll(): void {
+  const all = document.querySelector<HTMLInputElement>('#tickAll');
+  if (!all) return;
+  const planned = [...plan().keys()];
+  const ticked = tickedFor(state);
+  const on = planned.filter((p) => ticked.has(p)).length;
+  all.checked = planned.length > 0 && on === planned.length;
+  all.indeterminate = on > 0 && on < planned.length;
+  all.title = all.checked ? 'Quitar todas las marcas' : 'Marcar todas las recetas con «Hacer»';
 }
 
 function persist(): void {
@@ -428,6 +448,8 @@ function renderTable(): void {
     const active = state.sort.key === key;
     return `<th class="${cls} sortable ${active ? 'active' : ''}" data-sort="${key}" ${key === 'name' ? 'colspan="2"' : ''} aria-sort="${active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}">${label}${active ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : ''}</th>`;
   }).join('');
+  const tickHead = `<th class="center tick-col"><input id="tickAll" class="tick" type="checkbox" aria-label="Marcar todas las recetas con «Hacer» para la lista de la compra, o quitar todas las marcas"></th>`;
+  const ticked = tickedFor(state);
 
   const body = rows
     .map((r) => {
@@ -440,6 +462,7 @@ function renderTable(): void {
       ].join('');
       const learn = r.known ? '' : `<div class="learn">Se aprende: ${esc(learnText(r.product, r.recipe.taughtBy))}</div>`;
       return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
+        <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(limitText(r.limit, r.cap))}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
         <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}</td>
@@ -453,8 +476,9 @@ function renderTable(): void {
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `<table><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="8" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody></table>`
+    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="9" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody></table>`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
+  syncTickAll();
 }
 
 // ---------------------------------------------------------------- render: shopping list
@@ -467,10 +491,15 @@ function whereLabel(where: string | undefined): string {
 
 function renderShopping(): void {
   const el = $('#shopping');
-  const p = plan();
-  if (!data || p.size === 0) {
+  if (!data || plan().size === 0) {
     lastList = null;
     el.innerHTML = `<h2>Lista de la compra</h2><p class="empty">Escribe cuántas recetas quieres hacer en la columna «Hacer» o pulsa <b>✨ Sugerir</b>.</p>`;
+    return;
+  }
+  const p = shoppingPlan();
+  if (p.size === 0) {
+    lastList = null;
+    el.innerHTML = `<h2>Lista de la compra</h2><p class="empty">Marca las recetas que quieras comprar con la casilla ☑ de la tabla.</p>`;
     return;
   }
   const s = settings();
@@ -1115,6 +1144,24 @@ function bind(): void {
     else delete state.plan[t.dataset.product as string];
     t.closest('tr')?.classList.toggle('planned', v > 0);
     persist();
+    syncTickAll();
+    renderShopping();
+  });
+  $('#recipes').addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (!t.classList.contains('tick')) return;
+    if (t.id === 'tickAll') {
+      // Tick every recipe with «Hacer» > 0, or clear every mark.
+      if (t.checked) setTicked(state, plan().keys(), true);
+      else delete state.ticks[state.character];
+      for (const box of document.querySelectorAll<HTMLInputElement>('#recipes input.tick[data-product]')) {
+        box.checked = tickedFor(state).has(Number(box.dataset.product));
+      }
+    } else {
+      setTicked(state, [Number(t.dataset.product)], t.checked);
+    }
+    persist();
+    syncTickAll();
     renderShopping();
   });
 

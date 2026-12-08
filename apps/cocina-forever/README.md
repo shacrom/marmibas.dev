@@ -147,6 +147,11 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
   dish partially.
 - Stored states from before this change with the old fixed default of 200 are migrated to no cap.
 - File status is one small muted line; details are in its tooltip.
+- Shopping ticks: the first column of the recipe table is a checkbox. Only ticked recipes count for
+  the **Lista de la compra**, its totals and **📋 Copiar para Auctionator**; unticked rows keep their
+  Hacer number but add nothing. Rows start unticked; the header checkbox ticks every recipe with
+  Hacer > 0 or clears every mark. ✨ Sugerir and the automatic plan never change ticks. Ticks are
+  saved per character in the browser state (`ticks` in `cocina-forever:v1`).
 
 ## Server sync (owner only)
 

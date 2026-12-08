@@ -351,6 +351,26 @@ tr.planned td {
   background: #2a2110;
 }
 
+.tick-col {
+  width: 28px;
+  padding-left: 6px;
+  padding-right: 2px;
+}
+
+input.tick {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--gold);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+input.tick:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
 tbody tr:hover td {
   background: #221b11;
 }

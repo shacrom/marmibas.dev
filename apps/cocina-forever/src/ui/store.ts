@@ -32,6 +32,8 @@ export interface UiState {
   known: Record<string, KnownEntry[]>;
   /** Product id -> crafts to make. */
   plan: Record<string, number>;
+  /** Per character: product ids ticked to count for the shopping list and Auctionator. */
+  ticks: Record<string, number[]>;
   /** User-set vendor buy prices (copper). */
   vendorOverrides: Record<string, number>;
   sort: { key: SortKey; dir: 1 | -1 };
@@ -67,6 +69,7 @@ export const DEFAULT_STATE: UiState = {
   character: DEFAULT_CHARACTER,
   known: {},
   plan: {},
+  ticks: {},
   vendorOverrides: {},
   sort: { key: 'profit', dir: -1 },
   statsPj: '',
@@ -91,6 +94,7 @@ export function loadState(): UiState {
     if (!('budgetGold' in stored) && stored.maxPerDish === 200) state.maxPerDish = null;
     // A column that no longer exists (the removed Existencias, key 'days') falls back to the default sort.
     if (!SORT_KEYS.includes(state.sort?.key)) state.sort = structuredClone(DEFAULT_STATE.sort);
+    state.ticks = cleanTicks(stored.ticks);
     return state;
   } catch {
     return structuredClone(DEFAULT_STATE);
@@ -170,4 +174,29 @@ export function filtersActive(state: Pick<UiState, 'onlyKnown' | 'hideLosing'>):
 export function clearFilters(state: Pick<UiState, 'onlyKnown' | 'hideLosing'>): void {
   state.onlyKnown = false;
   state.hideLosing = false;
+}
+
+function cleanTicks(raw: unknown): Record<string, number[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number[]> = {};
+  for (const [character, ids] of Object.entries(raw)) {
+    if (Array.isArray(ids)) out[character] = ids.filter((id): id is number => Number.isInteger(id) && id > 0);
+  }
+  return out;
+}
+
+/** Product ids the current character ticked for the shopping list. */
+export function tickedFor(state: Pick<UiState, 'ticks' | 'character'>): Set<number> {
+  return new Set(state.ticks[state.character] ?? []);
+}
+
+/** Ticks or unticks products for the current character. */
+export function setTicked(state: Pick<UiState, 'ticks' | 'character'>, products: Iterable<number>, on: boolean): void {
+  const set = tickedFor(state);
+  for (const p of products) {
+    if (on) set.add(p);
+    else set.delete(p);
+  }
+  if (set.size) state.ticks[state.character] = [...set];
+  else delete state.ticks[state.character];
 }
