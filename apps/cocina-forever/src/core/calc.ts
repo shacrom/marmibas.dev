@@ -262,38 +262,62 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, o
   });
 }
 
+/** Default number of dishes ✨ Sugerir picks: few dishes, big batches. */
+export const SUGGEST_DISHES = 3;
+/** Default «Tanda mínima»: fewest crafts of one dish worth suggesting. */
+export const DEFAULT_MIN_BATCH = 20;
+export const MIN_BATCH_HINT = 'Ningún plato llega a la tanda mínima; bájala o sube la cuota de mercado';
+
+/** Known recipes with profit > 0, a complete cost, a trusted sale price and under 3 days of stock. */
+function suggestCandidates(rows: RecipeRow[]): RecipeRow[] {
+  return rows.filter(
+    (r) =>
+      r.known &&
+      r.complete &&
+      r.profit !== null &&
+      r.profit > 0 &&
+      r.sell !== null &&
+      !r.sell.outlier &&
+      r.stockDays < 3 &&
+      r.suggested > 0
+  );
+}
+
 /**
- * "✨ Sugerir": among known recipes with profit > 0, a complete cost, an untrusted-free sale
- * price and under 3 days of stock, the 5 with the highest profit × suggested crafts. With a gold
- * budget (copper), crafts are added in that order until the ingredient spend (ingredients + oven
- * share per craft) would exceed it; the last dish is filled partially.
+ * "✨ Sugerir": few dishes cooked in big batches. Among the candidates whose suggested crafts (capped
+ * by the market limit) reach `minBatch`, the `limit` with the highest batch profit (profit × crafts,
+ * ties to more crafts). With a gold budget (copper), each dish gets its full batch in that order; a
+ * dish the money left cannot pay for at least `minBatch` crafts is skipped (the next one is tried),
+ * so no dish is ever returned below the minimum batch.
  */
-export function suggest(rows: RecipeRow[], limit = 5, budget: number | null = null): Map<number, number> {
-  const picks = rows
-    .filter(
-      (r) =>
-        r.known &&
-        r.complete &&
-        r.profit !== null &&
-        r.profit > 0 &&
-        r.sell !== null &&
-        !r.sell.outlier &&
-        r.stockDays < 3 &&
-        r.suggested > 0
-    )
-    .sort((a, b) => (b.profit ?? 0) * b.suggested - (a.profit ?? 0) * a.suggested)
-    .slice(0, limit);
-  if (budget === null) return new Map(picks.map((r) => [r.product, r.suggested]));
+export function suggest(
+  rows: RecipeRow[],
+  limit = SUGGEST_DISHES,
+  budget: number | null = null,
+  minBatch = DEFAULT_MIN_BATCH
+): Map<number, number> {
+  const min = Math.max(1, minBatch);
+  const ranked = suggestCandidates(rows)
+    .filter((r) => r.suggested >= min)
+    .sort((a, b) => (b.profit ?? 0) * b.suggested - (a.profit ?? 0) * a.suggested || b.suggested - a.suggested);
+  if (budget === null) return new Map(ranked.slice(0, limit).map((r) => [r.product, r.suggested]));
   const out = new Map<number, number>();
   let left = budget;
-  for (const r of picks) {
+  for (const r of ranked) {
+    if (out.size >= limit) break;
     const perCraft = r.cost + r.ovenCost;
     const crafts = perCraft > 0 ? Math.min(r.suggested, Math.floor(left / perCraft)) : r.suggested;
-    if (crafts > 0) out.set(r.product, crafts);
+    if (crafts < min) continue;
+    out.set(r.product, crafts);
     left -= crafts * perCraft;
-    if (crafts < r.suggested) break;
   }
   return out;
+}
+
+/** True when some dish is worth cooking but none reaches the minimum batch (show MIN_BATCH_HINT). */
+export function belowMinBatch(rows: RecipeRow[], minBatch = DEFAULT_MIN_BATCH): boolean {
+  const candidates = suggestCandidates(rows);
+  return candidates.length > 0 && candidates.every((r) => r.suggested < Math.max(1, minBatch));
 }
 
 export interface ShoppingIngredient {

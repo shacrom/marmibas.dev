@@ -27,6 +27,14 @@ describe('loadState', () => {
     expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).toEqual({ character: 'Thrall' });
   });
 
+  it('defaults Tanda mínima to 20 and keeps a stored one', () => {
+    expect(DEFAULT_STATE.minBatch).toBe(20);
+    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ talent: 30 }) });
+    expect(loadState().minBatch).toBe(20);
+    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ minBatch: 50 }) });
+    expect(loadState().minBatch).toBe(50);
+  });
+
   it('migrates the old fixed Máx. recetas/plato of 200 to no manual cap, once', () => {
     const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ maxPerDish: 200 }) });
     (globalThis as { localStorage?: unknown }).localStorage = storage;

@@ -129,8 +129,8 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 - Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
   the two filters (with **Ver todo**, shown while a filter is on, to turn both off; the sort is kept),
   **✨ Sugerir** and **Vaciar**.
-- **⚙️ Ajustes** (talent, share, optional max recipes per dish, oven minutes, seconds per recipe,
-  optional gold budget) is collapsed; its open state is kept in `localStorage`
+- **⚙️ Ajustes** (talent, share, optional max recipes per dish, Tanda mínima, oven minutes,
+  seconds per recipe, optional gold budget) is collapsed; its open state is kept in `localStorage`
   (`cocina-forever:settings-open`).
 
 ## Suggested amounts (`src/core/limit.ts`)
@@ -143,9 +143,13 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
   day (sale time `tventa`, else `t`) × 1.2 × sell-through (sold / (sold + caducadas + canceladas)).
 - Crafts = floor(dishes / dishes per recipe), then the optional **Máx. recetas/plato** and one oven
   for oven dishes. The Hacer cell's tooltip says which limit applied.
-- **Oro máx.** (optional): ✨ Sugerir keeps its ranking (profit × crafts, top 5) and adds crafts in
-  that order until the ingredient spend (ingredients + oven share) would exceed it, filling the last
-  dish partially.
+- ✨ Sugerir favours few dishes in big batches: it keeps only dishes whose suggested crafts reach
+  **Tanda mínima** (default 20, browser setting) and picks the top 3 by batch profit (profit ×
+  crafts, ties to more crafts). The market limit still caps each batch; when no dish reaches the
+  minimum it says «Ningún plato llega a la tanda mínima; bájala o sube la cuota de mercado».
+- **Oro máx.** (optional): in that order each dish gets its full batch, or what the gold left pays
+  for; a dish the gold left cannot pay for at least Tanda mínima crafts is skipped, never added as a
+  small batch.
 - Stored states from before this change with the old fixed default of 200 are migrated to no cap.
 - File status is one small muted line; details are in its tooltip.
 - Shopping ticks: the first column of the recipe table is a checkbox. Only ticked recipes count for

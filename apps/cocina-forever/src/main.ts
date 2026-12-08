@@ -6,7 +6,10 @@ import {
   feeFor,
   OVEN_ITEM_ID,
   shoppingList,
+  belowMinBatch,
+  MIN_BATCH_HINT,
   suggest,
+  SUGGEST_DISHES,
   tickedPlan,
   type PriceContext,
   type RecipeRow,
@@ -314,6 +317,7 @@ function renderHeader(): void {
         ${numField('talent', 'Talento %', 'Legado Maestro cocinero: 10 % por rango de sacar un plato extra', state.talent, 'min="0" max="50" step="10"')}
         ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
         ${numField('maxPerDish', 'Máx. recetas/plato', 'Vacío = límite automático: ventas del mercado × Cuota, o tu ritmo de ventas (Libro de Subasta)', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
+        ${numField('minBatch', 'Tanda mínima', '✨ Sugerir solo propone platos de los que se puedan hacer al menos estas recetas de golpe', state.minBatch, 'min="1" max="10000" step="1"')}
         ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
         ${numField('secondsPerCraft', 's/receta', "Segundos por receta (Cookie's Stirring Rod: −25 %)", state.secondsPerCraft, 'min="0.5" max="10" step="0.25"')}
@@ -892,11 +896,16 @@ function applySynced(d: SyncedData): void {
  * When the PC brings new data, the plan is rebuilt with ✨ Sugerir's logic and the saved
  * settings. Manual edits of «Hacer» stay until the next upload.
  */
+function suggestPlan(): Map<number, number> {
+  const budget = state.budgetGold === null ? null : Math.round(state.budgetGold * 10000);
+  return suggest(rowsCache, SUGGEST_DISHES, budget, state.minBatch);
+}
+
 function autoPlan(): void {
   if (!ownerUser || !synced || !data || !synced.updatedAt) return;
   if (readAutoPlan()?.sig === synced.updatedAt) return;
   computeRows();
-  const picks = suggest(rowsCache, 5, state.budgetGold === null ? null : Math.round(state.budgetGold * 10000));
+  const picks = suggestPlan();
   state.plan = Object.fromEntries(picks);
   saveState(state);
   try {
@@ -1023,6 +1032,7 @@ function numberInput(id: string, value: string): void {
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   if (id === 'talent') state.talent = clamp(v, 0, 50);
   if (id === 'share') state.sharePercent = clamp(v, 1, 100);
+  if (id === 'minBatch') state.minBatch = clamp(Math.floor(v), 1, 10000);
   if (id === 'ovenMinutes') state.ovenMinutes = clamp(v, 1, 60);
   if (id === 'secondsPerCraft') state.secondsPerCraft = clamp(v, 0.5, 10);
 }
@@ -1049,10 +1059,14 @@ function bind(): void {
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t.id === 'suggest') {
-      const picks = suggest(rowsCache, 5, state.budgetGold === null ? null : Math.round(state.budgetGold * 10000));
+      const picks = suggestPlan();
       state.plan = Object.fromEntries(picks);
       const budget = state.budgetGold === null ? '' : ` (máx. ${num(state.budgetGold, 2)} oro)`;
-      flash = picks.size ? `Sugeridas ${picks.size} recetas${budget}` : `Nada que sugerir con estos precios${budget}`;
+      flash = picks.size
+        ? `Sugeridas ${picks.size} recetas${budget}`
+        : belowMinBatch(rowsCache, state.minBatch)
+          ? MIN_BATCH_HINT
+          : `Nada que sugerir con estos precios${budget}`;
       persist();
       renderAll();
     } else if (t.id === 'showAll') {
