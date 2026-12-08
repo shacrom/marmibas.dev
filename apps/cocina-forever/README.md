@@ -58,7 +58,7 @@ keeps only the cooking item ids in `localStorage` (`cocina-forever:scan`).
 - The price line shows `Tu escaneo HH:MM` and a **✕** (Quitar escaneo); prices in the table
   and shopping list carry a small `escaneo` / `Umbral` marker while a scan is loaded.
 
-### Assumed file format (pending validation with a real file)
+### File format
 
 Taken from Auctionator's source as forked for WoW Forever:
 [fiote/AuctionatorForever@f230af8](https://github.com/fiote/AuctionatorForever/tree/f230af8a9de5e8383fd83cbfb129067ae9a508fe)
@@ -84,8 +84,22 @@ AUCTIONATOR_PRICE_DATABASE = {
 
 Day keys are `floor((time() - SCAN_DAY_0) / 86400)` with `SCAN_DAY_0` = local 2020-01-01 00:00.
 On clients with `C_EncodingUtil` even the current realm is written as CBOR at logout, so the file
-is read as bytes and CBOR strings are decoded (`src/core/scan.ts`). Unknown: whether the WoW
-Forever client has `C_EncodingUtil`, and how its SavedVariables writer escapes binary bytes.
+is read as bytes and CBOR strings are decoded (`src/core/scan.ts`).
+
+Verified with a real WoW Forever file written by the official Auctionator (version 359,
+`Source/Variables/Main.lua`): the client has `C_EncodingUtil`, and on logout every realm,
+the current one included, is saved in parts of up to 10000 items, which are merged on read:
+
+```lua
+["PvP Alliance"] = {
+  "<CBOR map: item key -> { a, h, l, m }>",   -- binary escaped as \r, \n, \000, \\, \"
+  "<CBOR map>",
+  ["serialized"] = true,
+},
+```
+
+Fixtures: `tests/fixtures/Auctionator.lua` (fork layout) and `tests/fixtures/AuctionatorOfficial.lua`
+(trimmed from the real file: a few cooking items in two CBOR parts).
 
 ## Libro de Subasta (real profit)
 

@@ -75,6 +75,31 @@ describe('parseAuctionator', () => {
   });
 });
 
+describe('parseAuctionator with official Auctionator (C_EncodingUtil parts)', () => {
+  // Trimmed from a real WoW Forever Auctionator.lua (official Auctionator 359): the realm is
+  // { "<CBOR part>", "<CBOR part>", serialized = true } with escaped bytes (\\r, \\n, \\000, \\\\).
+  const official = binaryString(readFileSync(new URL('./fixtures/AuctionatorOfficial.lua', import.meta.url)));
+  const scan = parseAuctionator(official, { fileTime: FILE_TIME, day0: DAY0 });
+
+  it('merges every CBOR part of the realm and keys items by plain item id', () => {
+    expect(scan.dbVersion).toBe(8);
+    expect(scan.unreadable).toEqual([]);
+    expect(scan.realms.map((r) => r.key)).toEqual(['PvP Alliance']);
+    const realm = scan.realms[0]!;
+    expect(Object.keys(realm.items).sort()).toEqual(['12184', '13446', '13928', '2680', '274971']);
+    expect(realm.latestDay).toBe(2533);
+  });
+
+  it('reads m as the minimum price in copper and a as the units seen that day', () => {
+    const items = scan.realms[0]!.items;
+    expect(items['12184']).toEqual({ price: 348, time: FILE_TIME, qty: 4819 });
+    expect(items['274971']!.price).toBe(950);
+    expect(items['13928']!.price).toBe(399);
+    expect(items['2680']!.price).toBe(115);
+    expect(items['13446']!.price).toBe(3646);
+  });
+});
+
 describe('decodeCbor', () => {
   it('reads ints, negative ints, text, arrays, maps, floats and simple values', () => {
     expect(decodeCbor(new Uint8Array([0x19, 0x01, 0xf4]))).toBe(500);
