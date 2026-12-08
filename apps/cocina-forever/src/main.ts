@@ -11,6 +11,8 @@ import {
   suggest,
   SUGGEST_DISHES,
   tickedPlan,
+  tickedProfit,
+  totalProfit,
   type PriceContext,
   type RecipeRow,
   type Settings,
@@ -421,6 +423,8 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
       return r.oven ? 1 : 0;
     case 'profit':
       return r.profit ?? -Infinity;
+    case 'total':
+      return totalProfit(r.profit, state.plan[r.product] ?? 0) ?? -Infinity;
     case 'price':
       return r.sell?.price ?? -Infinity;
     case 'spd':
@@ -436,9 +440,39 @@ const COLUMNS: [SortKey, string, string][] = [
   ['known', 'Sé', 'center'],
   ['oven', 'Dónde', 'center'],
   ['profit', 'Beneficio/receta', 'num'],
+  ['total', 'Ganancia total', 'num'],
   ['price', 'Precio', 'num'],
   ['spd', 'Ventas/día', 'num'],
 ];
+
+function moneyClass(c: number | null): string {
+  return c === null || c === 0 ? '' : c > 0 ? 'pos' : 'neg';
+}
+
+function totalCell(total: number | null): string {
+  return total === null ? '—' : moneyHtml(total);
+}
+
+/** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
+function tickedTotalFoot(): string {
+  const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
+  return `<tfoot><tr class="ticked-total"><td colspan="7" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td><td colspan="2"></td></tr></tfoot>`;
+}
+
+/** Refreshes one row's «Ganancia total» and the ticked sum without re-rendering the table (keeps focus). */
+function syncTotals(product?: number): void {
+  if (product !== undefined) {
+    const cell = document.querySelector<HTMLElement>(`#recipes td[data-total="${product}"]`);
+    const row = rowsCache.find((r) => r.product === product);
+    if (cell && row) {
+      const total = totalProfit(row.profit, state.plan[product] ?? 0);
+      cell.className = `num total-col ${moneyClass(total)}`;
+      cell.innerHTML = totalCell(total);
+    }
+  }
+  const foot = document.querySelector<HTMLElement>('#recipes tfoot');
+  if (foot) foot.outerHTML = tickedTotalFoot();
+}
 
 function renderTable(): void {
   const rows = computeRows()
@@ -463,6 +497,8 @@ function renderTable(): void {
       const n = nameOf(r.product);
       const make = state.plan[r.product] ?? '';
       const profitCls = r.profit === null ? '' : r.profit > 0 ? 'pos' : 'neg';
+      const total = totalProfit(r.profit, state.plan[r.product] ?? 0);
+      const totalCls = moneyClass(total);
       const flags = [
         !r.complete ? '<span class="tag warn" title="Falta el precio de algún ingrediente">coste incompleto</span>' : '',
         r.sell?.outlier ? '<span class="tag warn" title="Precio disparado con pocas unidades y casi sin ventas: se usa la venta media de TSM">precio raro</span>' : '',
@@ -476,6 +512,7 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
+        <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
       </tr>`;
@@ -483,7 +520,7 @@ function renderTable(): void {
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="9" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody></table>`
+    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="10" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
   syncTickAll();
 }
@@ -1162,6 +1199,7 @@ function bind(): void {
     t.closest('tr')?.classList.toggle('planned', v > 0);
     persist();
     syncTickAll();
+    syncTotals(Number(t.dataset.product));
     renderShopping();
   });
   $('#recipes').addEventListener('change', (e) => {
@@ -1179,6 +1217,7 @@ function bind(): void {
     }
     persist();
     syncTickAll();
+    syncTotals();
     renderShopping();
   });
 

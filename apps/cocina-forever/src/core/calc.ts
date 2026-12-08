@@ -342,6 +342,31 @@ export function tickedPlan(plan: Map<number, number>, ticked: Iterable<number>):
   return new Map([...plan].filter(([product]) => on.has(product)));
 }
 
+/**
+ * «Ganancia total» of a row: the profit per craft the table shows times the crafts planned.
+ * Null when nothing is planned or the profit is unknown.
+ */
+export function totalProfit(profit: number | null, crafts: number): number | null {
+  const n = Math.max(0, Math.floor(crafts || 0));
+  if (profit === null || n === 0) return null;
+  return profit * n;
+}
+
+/** «Ganancia estimada (marcadas)»: sum of the row totals of the ticked recipes in the plan. */
+export function tickedProfit(
+  rows: Pick<RecipeRow, 'product' | 'profit'>[],
+  plan: Map<number, number>,
+  ticked: Iterable<number>
+): number {
+  const on = new Set(ticked);
+  let sum = 0;
+  for (const r of rows) {
+    if (!on.has(r.product)) continue;
+    sum += totalProfit(r.profit, plan.get(r.product) ?? 0) ?? 0;
+  }
+  return sum;
+}
+
 /** Builds the shopping list for a plan (product id -> crafts): the full quantity to buy. */
 export function shoppingList(
   rows: RecipeRow[],

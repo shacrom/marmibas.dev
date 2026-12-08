@@ -351,6 +351,12 @@ tr.planned td {
   background: #2a2110;
 }
 
+tr.ticked-total td {
+  border-top: 2px solid var(--border);
+  font-weight: 700;
+  padding-top: 10px;
+}
+
 .tick-col {
   width: 28px;
   padding-left: 6px;
