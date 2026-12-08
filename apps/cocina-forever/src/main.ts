@@ -152,13 +152,14 @@ function activeScan(): { key: string | null; candidates: string[]; items: Stored
   return { key, candidates, items: scan.realms.find((r) => r.key === key)?.items ?? null };
 }
 
-/** Small "escaneo"/"Umbral" marker for an auction price, only while a scan is loaded. */
+/**
+ * «Umbral» marker for an auction price, only while a scan is loaded and the price does not come
+ * from it. Scan prices carry no marker: with a scan loaded they are the norm.
+ */
 function sourceTag(id: number, outlier = false): string {
   if (!scan) return '';
   const src = outlier ? 'umbral' : (priceSources[id] ?? 'umbral');
-  return src === 'scan'
-    ? '<span class="src src-scan" title="Precio de tu escaneo de Auctionator">escaneo</span>'
-    : '<span class="src src-umbral" title="Precio de Umbral Market">Umbral</span>';
+  return src === 'scan' ? '' : '<span class="src src-umbral" title="Este precio no está en tu escaneo de Auctionator: es de Umbral Market">Umbral</span>';
 }
 
 function plan(): Map<number, number> {
