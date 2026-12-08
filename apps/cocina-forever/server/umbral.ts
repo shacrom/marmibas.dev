@@ -9,6 +9,7 @@
  *  - The page shows computed results with the credit link; we only keep the cooking items.
  */
 import { cacheGet, cacheSet } from './cache.js';
+import { TIMEOUTS, withTimeout } from './timeout.js';
 import type { DataPayload, Faction, HouseSet, ItemPrice, Recipe } from '../src/core/types.js';
 
 export const UMBRAL_API = 'https://umbralmarket.com/api/forever/v1';
@@ -44,12 +45,15 @@ export interface HouseSnapshot {
 
 const now = () => Math.floor(Date.now() / 1000);
 
-async function getJson(fetcher: Fetcher, path: string): Promise<Record<string, unknown>> {
-  const res = await fetcher(`${UMBRAL_API}${path}`, {
-    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', 'Accept-Encoding': 'gzip' },
+async function getJson(fetcher: Fetcher, path: string, timeoutMs: number): Promise<Record<string, unknown>> {
+  return withTimeout(`Umbral ${path.split('?')[0]}`, timeoutMs, async (signal) => {
+    const res = await fetcher(`${UMBRAL_API}${path}`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', 'Accept-Encoding': 'gzip' },
+      signal,
+    });
+    if (!res.ok) throw new Error(`Umbral ${path} -> HTTP ${res.status}`);
+    return (await res.json()) as Record<string, unknown>;
   });
-  if (!res.ok) throw new Error(`Umbral ${path} -> HTTP ${res.status}`);
-  return (await res.json()) as Record<string, unknown>;
 }
 
 export function parseHouses(raw: Record<string, unknown>, region: string): HousesInfo {
@@ -77,7 +81,7 @@ export async function getHouses(region: string, fetcher: Fetcher = fetch, force 
   const cached = await cacheGet<HousesInfo>(key);
   if (cached && !force && now() - cached.fetchedAt < HOUSES_TTL_SECONDS) return cached;
   try {
-    const fresh = parseHouses(await getJson(fetcher, `/houses?region=${region}`), region);
+    const fresh = parseHouses(await getJson(fetcher, `/houses?region=${region}`, TIMEOUTS.umbralHouses), region);
     await cacheSet(key, fresh, HOUSE_TTL_SECONDS);
     return fresh;
   } catch (err) {
@@ -112,7 +116,7 @@ export async function getRecipes(fetcher: Fetcher = fetch): Promise<Recipe[]> {
   const cached = await cacheGet<{ recipes: Recipe[]; fetchedAt: number }>(key);
   if (cached && now() - cached.fetchedAt < RECIPES_TTL_SECONDS) return cached.recipes;
   try {
-    const recipes = parseRecipes(await getJson(fetcher, '/recipes?profession=cooking'));
+    const recipes = parseRecipes(await getJson(fetcher, '/recipes?profession=cooking', TIMEOUTS.umbralRecipes));
     await cacheSet(key, { recipes, fetchedAt: now() }, 7 * RECIPES_TTL_SECONDS);
     return recipes;
   } catch (err) {
@@ -178,7 +182,7 @@ export async function getHouseSnapshot(
   const cached = await cacheGet<HouseSnapshot>(key);
   if (cached && cached.updated >= set.updated) return { snapshot: cached, downloaded: false };
   try {
-    const raw = await getJson(fetcher, `/items?region=${region}&set=${set.set}&faction=${faction}`);
+    const raw = await getJson(fetcher, `/items?region=${region}&set=${set.set}&faction=${faction}`, TIMEOUTS.umbralItems);
     const snapshot: HouseSnapshot = {
       set: set.set,
       label: String(raw.label ?? set.label),
