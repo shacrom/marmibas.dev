@@ -30,6 +30,8 @@ export interface UiState {
   secondsPerCraft: number;
   onlyKnown: boolean;
   hideLosing: boolean;
+  /** Marks state saved after both recipe filters became on by default (one-time migration). */
+  filtersDefaultOn: true;
   character: string;
   /** Known recipes per character, from CraftProfit.lua. */
   known: Record<string, KnownEntry[]>;
@@ -68,8 +70,9 @@ export const DEFAULT_STATE: UiState = {
   budgetGold: null,
   ovenMinutes: 5,
   secondsPerCraft: 3,
-  onlyKnown: false,
-  hideLosing: false,
+  onlyKnown: true,
+  hideLosing: true,
+  filtersDefaultOn: true,
   character: DEFAULT_CHARACTER,
   known: {},
   plan: {},
@@ -88,11 +91,20 @@ export function loadState(): UiState {
     const raw = localStorage.getItem(KEY);
     if (!raw) return structuredClone(DEFAULT_STATE);
     const stored = JSON.parse(raw) as Partial<UiState> & Record<string, unknown>;
+    let migrated = false;
     if ('bags' in stored) {
       // Bag contents from the retired BagBrother.lua support: drop them from storage.
       delete stored.bags;
-      localStorage.setItem(KEY, JSON.stringify(stored));
+      migrated = true;
     }
+    if (!stored.filtersDefaultOn) {
+      // Both recipe filters used to start off: turn them on once for everyone, then respect the owner's choice.
+      stored.onlyKnown = true;
+      stored.hideLosing = true;
+      stored.filtersDefaultOn = true;
+      migrated = true;
+    }
+    if (migrated) localStorage.setItem(KEY, JSON.stringify(stored));
     const state = { ...structuredClone(DEFAULT_STATE), ...stored };
     // Before the automatic limit (no budgetGold yet) 200 was the fixed default: no manual cap now.
     if (!('budgetGold' in stored) && stored.maxPerDish === 200) state.maxPerDish = null;
