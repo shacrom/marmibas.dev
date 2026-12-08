@@ -400,7 +400,7 @@ export function belowMinBatch(rows: RecipeRow[], minBatch = DEFAULT_MIN_BATCH): 
 }
 
 /** Batch sizes of the «Rentables a» buttons, in crafts. */
-export const WORTH_BATCHES = [200, 400, 600, 800];
+export const WORTH_BATCHES = [100, 200, 400, 600, 800];
 
 /**
  * «Rentables a N»: every candidate of ✨ Sugerir (known, trusted price, selling at least
