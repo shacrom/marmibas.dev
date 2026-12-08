@@ -132,7 +132,7 @@ describe('rows, suggest and shopping list', () => {
     recipe(100, [[1, 1]]), // fire, profitable
     recipe(200, [[1, 2]]), // oven, profitable
     recipe(300, [[1, 1]]), // loses money
-    recipe(400, [[1, 1]]), // too much stock
+    recipe(400, [[1, 1]]), // lots of stock (no longer filtered), sells 100/day
     recipe(500, [[9, 1]]), // incomplete cost
   ];
   const ctx: PriceContext = {
@@ -234,8 +234,8 @@ describe('rows, suggest and shopping list', () => {
   });
 
   it('«Rentables a N»: todos los platos que siguen dejando beneficio a N recetas, sin límite de platos', () => {
-    // 100 y 200 rentan; 300 pierde; 400 tiene demasiadas existencias; 500 no tiene coste completo.
-    expect([...worthAt(rows, 200, { minSoldPerDay: 0 })].sort()).toEqual([[100, 200], [200, 200]]);
+    // 100, 200 y 400 rentan (los días de existencias ya no cuentan); 300 pierde; 500 no tiene coste completo.
+    expect([...worthAt(rows, 200, { minSoldPerDay: 0 })].sort()).toEqual([[100, 200], [200, 200], [400, 200]]);
     // 200 se vende 300 al día: fuera con un mínimo de 500.
     expect([...worthAt(rows, 400, { minSoldPerDay: 500 })]).toEqual([[100, 400]]);
     // Con pocas unidades baratas del ingrediente, a 800 recetas el precio medio se come el beneficio.
