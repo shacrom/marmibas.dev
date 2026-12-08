@@ -449,12 +449,12 @@ const COLUMNS: [SortKey, string, string][] = [
   ['name', 'Plato', ''],
   ['known', 'Sé', 'center'],
   ['oven', 'Dónde', 'center'],
-  ['profit', 'Beneficio/receta', 'num'],
-  ['total', 'Ganancia total', 'num'],
+  ['spd', 'Ventas/día', 'num'],
   ['cost', 'Coste/plato', 'num'],
   ['breakeven', 'Vender desde', 'num'],
   ['price', 'Precio venta', 'num'],
-  ['spd', 'Ventas/día', 'num'],
+  ['profit', 'Beneficio/receta', 'num'],
+  ['total', 'Ganancia total', 'num'],
 ];
 
 function moneyClass(c: number | null): string {
@@ -474,7 +474,7 @@ function totalCell(total: number | null): string {
 /** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
 function tickedTotalFoot(): string {
   const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
-  return `<tfoot><tr class="ticked-total"><td colspan="7" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td><td colspan="4"></td></tr></tfoot>`;
+  return `<tfoot><tr class="ticked-total"><td colspan="11" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
 }
 
 /** Refreshes one row's «Ganancia total» and the ticked sum without re-rendering the table (keeps focus). */
@@ -534,12 +534,12 @@ function renderTable(): void {
         <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
-        <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
-        <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
+        <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
         <td class="num muted" title="Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento">${moneyHtml(costPerDish(r))}</td>
         <td class="num ${breakEvenCls(r)}" title="Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
-        <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
+        <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
+        <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`;
     })
     .join('');
