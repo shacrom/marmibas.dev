@@ -2,9 +2,10 @@
  * Private sales estimate storage, run from /api/refresh (see src/core/sales.ts for the method).
  *
  * Blob documents (all private):
- *  - sales/state/{house}.json  last snapshot's cooking auctions (id, item, qty, unit, time left)
- *  - sales/days/YYYY-MM-DD.json per house, item and UTC hour: [units, copper, events, expired]
- *  - sales/summary.json         derived rates per house (7 d, 24 h, hour/day-of-week profiles)
+ *  - sales/v2/state/{house}.json  last snapshot's cooking auctions (id, item, qty, unit, time left)
+ *  - sales/v2/days/YYYY-MM-DD.json per house, item and UTC hour: [units, copper, events, unsold]
+ *  - sales/v2/summary.json         derived rates per house (7 d, 24 h, hour/day-of-week profiles)
+ * (v1 documents counted every vanished listing as sold and are no longer read.)
  * Only the derived per-day rates reach the page (`/api/data`), never snapshots or history.
  *
  * At most one download per house per hour, and only when Blizzard's Last-Modified changed.
@@ -14,6 +15,8 @@ import {
   addInterval,
   diffListings,
   diffVerdict,
+  emptyStats,
+  type DiffStats,
   emptySalesDay,
   estimateHouse,
   publicEstimate,
@@ -33,7 +36,7 @@ export const MIN_DOWNLOAD_SECONDS = 3600;
 /** A summary older than this is not shown (the cron stopped). */
 export const SUMMARY_MAX_AGE = 6 * 3600;
 const DAYS_KEPT = 8;
-const SUMMARY_KEY = 'sales:summary';
+const SUMMARY_KEY = 'sales:v2:summary';
 
 const LEFT: TimeLeft[] = ['SHORT', 'MEDIUM', 'LONG', 'VERY_LONG'];
 /** [auction id, item id, quantity, unit price, time left index] */
@@ -75,9 +78,9 @@ export interface SalesStores {
 }
 
 export const blobSalesStores: SalesStores = {
-  state: (house) => blobDoc(`sales/state/${house}.json`, () => emptyHouseState(house)),
-  day: (day) => blobDoc(`sales/days/${day}.json`, () => emptySalesDay(day)),
-  summary: () => blobDoc('sales/summary.json', emptySummary),
+  state: (house) => blobDoc(`sales/v2/state/${house}.json`, () => emptyHouseState(house)),
+  day: (day) => blobDoc(`sales/v2/days/${day}.json`, () => emptySalesDay(day)),
+  summary: () => blobDoc('sales/v2/summary.json', emptySummary),
 };
 
 export interface SalesDeps {
@@ -109,7 +112,17 @@ export interface HouseTarget {
 
 export type HouseOutcome =
   | { house: number; status: 'recent' | 'unchanged' | 'same' | 'raced' }
-  | { house: number; status: 'baseline' | 'counted'; snapshot: number; kept: number; total: number; bytes: number; sold?: number }
+  | {
+      house: number;
+      status: 'baseline' | 'counted';
+      snapshot: number;
+      kept: number;
+      total: number;
+      bytes: number;
+      /** Seconds since the previous snapshot and unit totals of the diff (counted only). */
+      seconds?: number;
+      stats?: DiffStats;
+    }
   | { house: number; status: 'error'; error: string };
 
 /** One house: download if due, diff against the stored snapshot, store the sales. */
@@ -142,13 +155,12 @@ export async function updateHouse(target: HouseTarget, ids: Set<number>, deps: S
   }
   const info = { snapshot: got.snapshot, kept: got.listings.length, total: got.total, bytes: got.bytes };
   if (verdict !== 'ok') return { house, status: 'baseline', ...info };
-  const cells = diffListings(state.listings.map(unpack), got.listings);
+  const stats = emptyStats();
+  const cells = diffListings(state.listings.map(unpack), got.listings, stats);
   const seconds = got.snapshot - state.snapshot;
   const day = dayOf(got.snapshot);
   await updateDoc(deps.stores.day(day), (doc) => addInterval(doc, house, got.snapshot, seconds, cells), 5, 150);
-  let sold = 0;
-  for (const c of cells.values()) sold += c[0];
-  return { house, status: 'counted', ...info, sold };
+  return { house, status: 'counted', ...info, seconds, stats };
 }
 
 function lastDays(now: number, n: number): string[] {

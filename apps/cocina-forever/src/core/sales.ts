@@ -2,13 +2,16 @@
  * Our own sales estimate, inferred from Blizzard's hourly auction snapshots.
  *
  * Between two consecutive snapshots of one house:
- *  - an auction that vanished while its time left was MEDIUM, LONG or VERY_LONG was bought
- *    (units = its quantity);
- *  - one that vanished while it was SHORT most likely expired, so it is counted apart, not sold;
+ *  - a cheap auction that vanished while its time left was MEDIUM, LONG or VERY_LONG was bought
+ *    (units = its quantity). Cheap = at most CHEAP_FACTOR × the item's floor price in the older
+ *    snapshot (the unit price reached by its cheapest FLOOR_SHARE of listed units);
+ *  - one that vanished while SHORT most likely expired, and a dear one (above the cheap cap) was
+ *    most likely cancelled to undercut and relist: both are counted apart as gone unsold;
  *  - a stack whose quantity went down sold the difference;
  *  - new auctions and unchanged ones add nothing.
- * Cancellations look exactly like a purchase and cannot be told apart: that noise is accepted
- * (it makes the estimate a little high for items people relist often).
+ * Cancelling and relisting is very common (the first production hour counted about 40 % of all
+ * listed Longjaw Mud Snapper as "vanished"), which is why only cheap listings count. A cheap
+ * listing that was cancelled still looks like a sale: that remaining noise is accepted.
  *
  * Sales are bucketed per item per UTC hour (the hour of the newer snapshot) in daily documents,
  * together with the seconds of snapshot interval each hour covers, so rates are units / covered
@@ -27,8 +30,44 @@ export interface Listing {
   left: TimeLeft;
 }
 
-/** [units sold, copper traded, sale events, units that expired] */
+/** [units sold, copper traded, sale events, units gone unsold (expired or cancelled)] */
 export type SaleCell = [units: number, copper: number, events: number, expired: number];
+
+/** Share of listed units that defines an item's floor price. */
+export const FLOOR_SHARE = 0.1;
+/** A vanished listing counts as bought only up to this multiple of the floor price. */
+export const CHEAP_FACTOR = 1.25;
+
+/** Units by what happened to them in one diff (all items), for diagnostics. */
+export interface DiffStats {
+  soldVanished: number;
+  soldShrunk: number;
+  short: number;
+  dear: number;
+  appeared: number;
+}
+
+export const emptyStats = (): DiffStats => ({ soldVanished: 0, soldShrunk: 0, short: 0, dear: 0, appeared: 0 });
+
+/** Per item: the unit price reached by the cheapest FLOOR_SHARE of its listed units. */
+export function floorPrices(listings: Listing[]): Map<number, number> {
+  const byItem = new Map<number, Listing[]>();
+  for (const l of listings) if (l.unit > 0) byItem.set(l.item, [...(byItem.get(l.item) ?? []), l]);
+  const out = new Map<number, number>();
+  for (const [item, list] of byItem) {
+    list.sort((a, b) => a.unit - b.unit);
+    const total = list.reduce((n, l) => n + l.qty, 0);
+    let seen = 0;
+    for (const l of list) {
+      seen += l.qty;
+      if (seen >= total * FLOOR_SHARE) {
+        out.set(item, l.unit);
+        break;
+      }
+    }
+  }
+  return out;
+}
 
 /** Consecutive snapshots further apart than this are not diffed: MEDIUM auctions could expire. */
 export const MAX_GAP_SECONDS = 2 * 3600 + 15 * 60;
@@ -52,20 +91,33 @@ function add(out: Map<number, SaleCell>, item: number, units: number, copper: nu
   out.set(item, c);
 }
 
-/** Sales per item between two consecutive snapshots. */
-export function diffListings(prev: Listing[], next: Listing[]): Map<number, SaleCell> {
+/** Sales per item between two consecutive snapshots; `stats` (optional) gets unit totals. */
+export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats = emptyStats()): Map<number, SaleCell> {
   const now = new Map(next.map((l) => [l.id, l]));
+  const before = new Set(prev.map((l) => l.id));
+  const floor = floorPrices(prev);
   const out = new Map<number, SaleCell>();
   for (const p of prev) {
     const n = now.get(p.id);
     if (!n) {
-      if (p.left === 'SHORT') add(out, p.item, 0, 0, 0, p.qty);
-      else add(out, p.item, p.qty, p.qty * p.unit, 1, 0);
+      const cap = (floor.get(p.item) ?? 0) * CHEAP_FACTOR;
+      if (p.left === 'SHORT') {
+        add(out, p.item, 0, 0, 0, p.qty);
+        stats.short += p.qty;
+      } else if (p.unit > 0 && p.unit > cap) {
+        add(out, p.item, 0, 0, 0, p.qty);
+        stats.dear += p.qty;
+      } else {
+        add(out, p.item, p.qty, p.qty * p.unit, 1, 0);
+        stats.soldVanished += p.qty;
+      }
     } else if (n.qty < p.qty) {
       const sold = p.qty - n.qty;
       add(out, p.item, sold, sold * p.unit, 1, 0);
+      stats.soldShrunk += sold;
     }
   }
+  for (const n of next) if (!before.has(n.id)) stats.appeared += n.qty;
   return out;
 }
 

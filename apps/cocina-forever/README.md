@@ -218,18 +218,22 @@ or endpoints are used.
   house). Without the credentials nothing runs, nothing is read and the page shows Umbral's value.
 - `/api/refresh` downloads a house at most once per hour and only when a conditional request
   (`If-Modified-Since`) says Blizzard published a new snapshot. Only cooking items are kept.
-- Diff of consecutive snapshots: an auction that vanished with MEDIUM, LONG or VERY_LONG time left
-  was sold (its quantity); one that vanished while SHORT probably expired and is counted apart; a
-  stack whose quantity went down sold the difference; new auctions add nothing; a repeated snapshot
-  is ignored and snapshots more than 2 h 15 min apart are not diffed (they only become the new
-  baseline). Cancellations look like sales and cannot be told apart: accepted noise, so the
-  estimate can run a little high for items that are often relisted.
-- Private Blob documents: `sales/state/{house}.json` (last snapshot: auction id, item, quantity,
-  unit price, time left), `sales/days/YYYY-MM-DD.json` (per house, item and UTC hour: units sold,
-  copper traded, sale events, expired units, plus the seconds of snapshot interval each hour
-  covers) and `sales/summary.json` (sold per day over 7 days and 24 h, gold and events per day,
-  hour-of-day and day-of-week profiles for later charts). Rates divide by covered time, so a
-  missed hour never reads as "no sales".
+- Diff of consecutive snapshots: a cheap auction (unit price at most 1.25 × the item's floor, the
+  price reached by its cheapest 10 % of listed units in the older snapshot) that vanished with
+  MEDIUM, LONG or VERY_LONG time left was sold (its quantity); one that vanished while SHORT
+  probably expired and a dear one was probably cancelled to undercut and relist, so both count as
+  gone unsold; a stack whose quantity went down sold the difference; new auctions add nothing; a
+  repeated snapshot is ignored and snapshots more than 2 h 15 min apart are not diffed (they only
+  become the new baseline). Relisting is common: counting every vanished listing (v1) gave about
+  40 % of all listed Longjaw Mud Snapper per hour, hence the cheap rule. A cancelled cheap listing
+  still looks like a sale: accepted noise. `/api/refresh` reports per house the interval seconds
+  and unit totals (sold vanished, sold from stacks, expired, dear, appeared).
+- Private Blob documents: `sales/v2/state/{house}.json` (last snapshot: auction id, item,
+  quantity, unit price, time left), `sales/v2/days/YYYY-MM-DD.json` (per house, item and UTC hour:
+  units sold, copper traded, sale events, units gone unsold, plus the seconds of snapshot interval
+  each hour covers) and `sales/v2/summary.json` (sold per day over 7 days and 24 h, gold and events
+  per day, hour-of-day and day-of-week profiles for later charts). Rates divide by covered time, so
+  a missed hour never reads as "no sales". The v1 documents are no longer read.
 - `/api/data` adds only the derived `ownSales` (`{ house, hours, at, items: { id: [7 d, 24 h] } }`).
   The page uses it once it covers 24 h: **Ventas/día** shows our 7-day value with a small ◆ and the
   tooltip "Estimación propia (fotos horarias de Blizzard)", and the market limit per dish uses it;
