@@ -21,6 +21,7 @@ import {
 } from './auth.js';
 import { BodyTooLarge, clientIp, error, json, mediaType, readBody } from './http.js';
 import { clearAttempts, emptyLimits, reserveAttempt, type LimitStore } from './ratelimit.js';
+import { scanReadings, type Reading } from './history.js';
 import { parseSettings, SettingsError } from './settings.js';
 import { memoryDoc, StoreConflict, updateState, type StateStore, type SyncedState } from './store.js';
 import { applyUpload, MAX_BODY_BYTES, parseUpload, UploadError } from './sync.js';
@@ -32,6 +33,8 @@ export interface Deps {
   now: () => number;
   recipes: () => Promise<Recipe[]>;
   staticData: StaticData;
+  /** Appends price readings to the private history; must never throw. */
+  history: (readings: Reading[]) => Promise<unknown>;
 }
 
 export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
@@ -45,6 +48,7 @@ export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
     now: () => Math.floor(Date.now() / 1000),
     recipes: async () => [],
     staticData: STATIC_DATA,
+    history: async () => null,
     ...overrides,
   };
 }
@@ -99,9 +103,17 @@ export async function syncUpload(request: Request, deps: Deps): Promise<Response
     } catch {
       // Umbral unavailable: the static data still lists every cooking item.
     }
-    const { result } = await updateState(deps.store(), (state) =>
+    const { state, result } = await updateState(deps.store(), (state) =>
       applyUpload(state, body, { recipes, staticData: deps.staticData, now })
     );
+    const scan = state.scan;
+    if (scan && result.some((r) => r.kind === 'auctionator' && r.status === 'updated')) {
+      try {
+        await deps.history(scanReadings(scan.realms, scan.fileTime, now));
+      } catch (err) {
+        console.error('sync history', err instanceof Error ? err.message : err);
+      }
+    }
     return json({ ok: result.every((r) => r.status !== 'error'), files: result, at: now });
   } catch (err) {
     return failure(err, 'sync');
