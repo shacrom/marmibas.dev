@@ -314,7 +314,7 @@ export interface SuggestRules {
   settings?: Pick<Settings, 'maxPerDish' | 'ovenMinutes' | 'secondsPerCraft'>;
 }
 
-/** Known recipes with a complete cost, a trusted sale price and under 3 days of stock. */
+/** Known recipes with a complete cost and a trusted sale price (days of stock are not used: too unreliable). */
 function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeRow[] {
   const minSold = rules.minSoldPerDay ?? 0;
   const raise = (rules.minCrafts ?? 0) > 0;
@@ -326,7 +326,6 @@ function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeR
       (rules.ctx ? true : r.profit > 0) &&
       r.sell !== null &&
       !r.sell.outlier &&
-      r.stockDays < 3 &&
       r.soldPerDay >= minSold &&
       (raise || r.suggested > 0)
   );
@@ -404,7 +403,7 @@ export const WORTH_BATCHES = [100, 200, 400, 600, 800];
 
 /**
  * «Rentables a N»: every candidate of ✨ Sugerir (known, trusted price, selling at least
- * `rules.minSoldPerDay` a day, under 3 days of stock) that still makes a profit when cooking
+ * `rules.minSoldPerDay` a day) that still makes a profit when cooking
  * `crafts` recipes, with each ingredient at the average of the listings those crafts need.
  * Each gets `crafts` in «Hacer»; there is no limit on the number of dishes.
  */
