@@ -34,7 +34,7 @@ describe('diffListings', () => {
     const stats = emptyStats();
     const out = diffListings(prev, [], stats);
     expect(out.get(100)).toEqual([10, 5 * 10 + 3 * 11 + 2 * 12, 3, 7]);
-    expect(stats).toMatchObject({ soldVanished: 10, short: 7, dear: 0 });
+    expect(stats).toMatchObject({ soldVanished: 10, vanishedMedium: 5, vanishedLong: 3, vanishedVeryLong: 2, short: 7, dear: 0 });
   });
 
   it('counts a vanished listing above 1.25 × the floor price as cancelled, not sold', () => {
@@ -43,7 +43,7 @@ describe('diffListings', () => {
     const stats = emptyStats();
     const out = diffListings(prev, [L(1, 7, 100, 10), L(9, 7, 4, 11)], stats);
     expect(out.get(7)).toEqual([1, 12, 1, 24]);
-    expect(stats).toEqual({ soldVanished: 1, soldShrunk: 0, short: 0, dear: 24, appeared: 4 });
+    expect(stats).toEqual({ soldVanished: 1, vanishedMedium: 0, vanishedLong: 1, vanishedVeryLong: 0, soldShrunk: 0, short: 0, dear: 24, appeared: 4 });
     expect(floorPrices(prev).get(7)).toBe(10);
   });
 

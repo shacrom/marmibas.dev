@@ -38,6 +38,8 @@ export const MIN_DOWNLOAD_SECONDS = 3600;
 export const SUMMARY_MAX_AGE = 6 * 3600;
 const DAYS_KEPT = 8;
 const SUMMARY_KEY = 'sales:v2:summary';
+/** Summaries are rebuilt about hourly; a cached one older than this is re-read. */
+const SUMMARY_FRESH_SECONDS = 65 * 60;
 
 const LEFT: TimeLeft[] = ['SHORT', 'MEDIUM', 'LONG', 'VERY_LONG'];
 /** [auction id, item id, quantity, unit price, time left index] */
@@ -246,7 +248,8 @@ export async function ownSalesFor(
   if (!deps.env) return null;
   try {
     let summary = deps.cache ? await cacheGet<SalesSummary>(SUMMARY_KEY) : null;
-    if (!summary) {
+    // A cached copy older than one snapshot may predate the latest rebuild: read the blob.
+    if (!summary || deps.now() - summary.at > SUMMARY_FRESH_SECONDS) {
       summary = (await deps.stores.summary().read()).state;
       if (deps.cache) await cacheSet(SUMMARY_KEY, summary, 15 * 60);
     }

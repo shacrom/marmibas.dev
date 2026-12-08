@@ -41,13 +41,26 @@ export const CHEAP_FACTOR = 1.25;
 /** Units by what happened to them in one diff (all items), for diagnostics. */
 export interface DiffStats {
   soldVanished: number;
+  /** soldVanished split by the time left the listing had in the older snapshot. */
+  vanishedMedium: number;
+  vanishedLong: number;
+  vanishedVeryLong: number;
   soldShrunk: number;
   short: number;
   dear: number;
   appeared: number;
 }
 
-export const emptyStats = (): DiffStats => ({ soldVanished: 0, soldShrunk: 0, short: 0, dear: 0, appeared: 0 });
+export const emptyStats = (): DiffStats => ({
+  soldVanished: 0,
+  vanishedMedium: 0,
+  vanishedLong: 0,
+  vanishedVeryLong: 0,
+  soldShrunk: 0,
+  short: 0,
+  dear: 0,
+  appeared: 0,
+});
 
 /** Per item: the unit price reached by the cheapest FLOOR_SHARE of its listed units. */
 export function floorPrices(listings: Listing[]): Map<number, number> {
@@ -110,6 +123,9 @@ export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats 
       } else {
         add(out, p.item, p.qty, p.qty * p.unit, 1, 0);
         stats.soldVanished += p.qty;
+        if (p.left === 'MEDIUM') stats.vanishedMedium += p.qty;
+        else if (p.left === 'LONG') stats.vanishedLong += p.qty;
+        else stats.vanishedVeryLong += p.qty;
       }
     } else if (n.qty < p.qty) {
       const sold = p.qty - n.qty;
