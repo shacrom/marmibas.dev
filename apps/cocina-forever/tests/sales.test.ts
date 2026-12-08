@@ -4,7 +4,9 @@ import {
   diffListings,
   diffVerdict,
   emptySalesDay,
+  emptyStats,
   estimateHouse,
+  floorPrices,
   MAX_GAP_SECONDS,
   ownSoldPerDay,
   publicEstimate,
@@ -28,9 +30,21 @@ const L = (id: number, item: number, qty: number, unit: number, left: Listing['l
 
 describe('diffListings', () => {
   it('counts a vanished MEDIUM, LONG or VERY_LONG auction as sold, a vanished SHORT one as expired', () => {
-    const prev = [L(1, 100, 5, 10, 'MEDIUM'), L(2, 100, 3, 20, 'LONG'), L(3, 100, 2, 30, 'VERY_LONG'), L(4, 100, 7, 40, 'SHORT')];
-    const out = diffListings(prev, []);
-    expect(out.get(100)).toEqual([10, 5 * 10 + 3 * 20 + 2 * 30, 3, 7]);
+    const prev = [L(1, 100, 5, 10, 'MEDIUM'), L(2, 100, 3, 11, 'LONG'), L(3, 100, 2, 12, 'VERY_LONG'), L(4, 100, 7, 10, 'SHORT')];
+    const stats = emptyStats();
+    const out = diffListings(prev, [], stats);
+    expect(out.get(100)).toEqual([10, 5 * 10 + 3 * 11 + 2 * 12, 3, 7]);
+    expect(stats).toMatchObject({ soldVanished: 10, short: 7, dear: 0 });
+  });
+
+  it('counts a vanished listing above 1.25 × the floor price as cancelled, not sold', () => {
+    // Floor = price reached by the cheapest 10 % of units: 100 units at 10 → floor 10, cap 12.5.
+    const prev = [L(1, 7, 100, 10), L(2, 7, 1, 12), L(3, 7, 4, 13), L(4, 7, 20, 50)];
+    const stats = emptyStats();
+    const out = diffListings(prev, [L(1, 7, 100, 10), L(9, 7, 4, 11)], stats);
+    expect(out.get(7)).toEqual([1, 12, 1, 24]);
+    expect(stats).toEqual({ soldVanished: 1, soldShrunk: 0, short: 0, dear: 24, appeared: 4 });
+    expect(floorPrices(prev).get(7)).toBe(10);
   });
 
   it('counts the shrink of a stack as sold at its unit price', () => {
@@ -185,7 +199,7 @@ describe('recordSales', () => {
     // Next snapshot: the stack shrank by 6, the SHORT one expired.
     snap = { snapshot: t0 + 3600, listings: [L(1, 5, 14, 100)] };
     const counted = await recordSales(target, ids, deps);
-    expect(counted).toMatchObject({ houses: [{ status: 'counted', sold: 6 }], summary: { at: now } });
+    expect(counted).toMatchObject({ houses: [{ status: 'counted', seconds: 3600, stats: { soldShrunk: 6, short: 1 } }], summary: { at: now } });
     const day = (await days.get('2026-12-01')!.read()).state;
     expect(day.houses[110]?.items['5']?.['11']).toEqual([6, 600, 1, 1]);
     expect(day.houses[110]?.secs['11']).toBe(3600);
