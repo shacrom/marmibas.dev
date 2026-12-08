@@ -387,6 +387,8 @@ function renderScanSource(): string {
 
 let rowsCache: RecipeRow[] = [];
 
+const OWN_SALES_TITLE = 'Estimación propia (fotos horarias de Blizzard)';
+
 function computeRows(): RecipeRow[] {
   if (!data) return [];
   rowsCache = buildRows({
@@ -395,6 +397,7 @@ function computeRows(): RecipeRow[] {
     ovenRecipes: new Set(STATIC_DATA.ovenRecipes),
     ctx: priceContext(),
     settings: settings(),
+    ownSales: data.ownSales,
     paces: salesPaces(libro, {
       character: state.character === DEFAULT_CHARACTER ? null : state.character,
       now: Math.floor(Date.now() / 1000),
@@ -470,7 +473,7 @@ function renderTable(): void {
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
-        <td class="num">${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}</td>
+        <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
       </tr>`;
     })
     .join('');

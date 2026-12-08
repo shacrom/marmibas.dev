@@ -1097,3 +1097,11 @@ body:not([data-tab='recetas']) .controls .recipe-only {
 #tab-graficos > .chart-card {
   margin-bottom: 12px;
 }
+
+/* Ventas/día from our own snapshot estimate. */
+.own-mark {
+  margin-left: 2px;
+  font-size: 0.6em;
+  color: var(--muted, currentColor);
+  cursor: help;
+}

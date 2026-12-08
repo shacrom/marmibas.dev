@@ -6,6 +6,7 @@
  */
 import { buildPayload, parseQuery, relevantIds } from '../server/umbral.js';
 import { resolveMissingNames } from '../server/names.js';
+import { ownSalesFor } from '../server/sales.js';
 import { STATIC_DATA } from '../src/data/static-data.js';
 
 export async function GET(request: Request): Promise<Response> {
@@ -13,6 +14,9 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const payload = await buildPayload(query);
     payload.extraNames = await resolveMissingNames(relevantIds(payload.recipes), STATIC_DATA.items);
+    // Our own sold-per-day estimate (derived numbers only); absent without Blizzard credentials.
+    const own = await ownSalesFor(payload.house);
+    if (own) payload.ownSales = own;
     return Response.json(payload, {
       headers: {
         'Cache-Control': 'public, max-age=60, s-maxage=120, stale-while-revalidate=600',

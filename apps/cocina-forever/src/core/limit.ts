@@ -1,7 +1,8 @@
 /**
  * How many dishes of one recipe to make per batch.
  *
- * - Market limit (always): Umbral/TSM regional sales per day × Cuota % × listing days. Auctions on
+ * - Market limit (always): sales per day (our own estimate from Blizzard's hourly snapshots once
+ *   it covers 24 h, else Umbral/TSM regional) × Cuota % × listing days. Auctions on
  *   Forever last at most 24 h, so one listing day; Cuota is the safety margin over regional data.
  * - Real limit: your own sales of that dish in the Libro de Subasta over the last 14 days,
  *   per day × 1.2 (room to grow) × sell-through (sold / (sold + caducadas + canceladas)).
@@ -24,6 +25,8 @@ export interface DishLimit {
   perDay: number;
   /** Cuota (fraction), market only. */
   share?: number;
+  /** Market only: perDay is our own snapshot estimate, not Umbral's. */
+  own?: boolean;
   /** Sold / (sold + returned), real only. */
   sellThrough?: number;
 }
@@ -38,13 +41,13 @@ export interface SalesPace {
   sellThrough: number;
 }
 
-export function marketLimit(soldPerDay: number, share: number): DishLimit {
-  return { source: 'market', dishes: soldPerDay * share * LISTING_DAYS, perDay: soldPerDay, share };
+export function marketLimit(soldPerDay: number, share: number, own = false): DishLimit {
+  return { source: 'market', dishes: soldPerDay * share * LISTING_DAYS, perDay: soldPerDay, share, ...(own ? { own } : {}) };
 }
 
 /** The real limit when the pace has enough sales, else the market limit. */
-export function dishLimit(soldPerDay: number, share: number, pace: SalesPace | undefined): DishLimit {
-  if (!pace || pace.sales < REAL_MIN_SALES) return marketLimit(soldPerDay, share);
+export function dishLimit(soldPerDay: number, share: number, pace: SalesPace | undefined, own = false): DishLimit {
+  if (!pace || pace.sales < REAL_MIN_SALES) return marketLimit(soldPerDay, share, own);
   return {
     source: 'real',
     dishes: pace.perDay * REAL_GROWTH * pace.sellThrough * LISTING_DAYS,
@@ -115,7 +118,7 @@ export function limitText(l: DishLimit, cap: 'manual' | 'oven' | null = null): s
   const base =
     l.source === 'real'
       ? `Tu ritmo: ${count(l.perDay)}/día · ${Math.round((l.sellThrough ?? 1) * 100)} % vendido`
-      : `Mercado: ${count(l.perDay)}/día × ${Math.round((l.share ?? 0) * 100)} %`;
+      : `${l.own ? 'Mercado (estimación propia)' : 'Mercado'}: ${count(l.perDay)}/día × ${Math.round((l.share ?? 0) * 100)} %`;
   if (cap === 'oven') return `${base} · tope: 1 horno`;
   if (cap === 'manual') return `${base} · tope: Máx. recetas/plato`;
   return base;

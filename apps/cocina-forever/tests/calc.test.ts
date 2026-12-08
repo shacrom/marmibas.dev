@@ -21,6 +21,7 @@ import {
   type PriceContext,
 } from '../src/core/calc.js';
 import type { ItemPrice, Recipe } from '../src/core/types.js';
+import { limitText } from '../src/core/limit.js';
 
 const price = (minp: number, qty = 1000, spd = 100, avg = minp): ItemPrice => ({
   name: '',
@@ -165,6 +166,23 @@ describe('rows, suggest and shopping list', () => {
     expect(r100?.limit.source).toBe('real');
     expect(r100?.suggested).toBe(Math.floor((10 * 1.2) / 1.4));
     expect(real.find((r) => r.product === 200)?.limit.source).toBe('market');
+  });
+
+  it('feeds our own sold-per-day to the market limit after 24 h of coverage; your Libro pace still wins', () => {
+    const own = { house: 110, hours: 30, at: 0, items: { '100': [20, 25] as [number, number] } };
+    const est = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, ownSales: own });
+    const r100 = est.find((r) => r.product === 100);
+    expect(r100).toMatchObject({ soldPerDay: 20, soldSource: 'own' });
+    expect(r100?.limit).toMatchObject({ source: 'market', perDay: 20, own: true });
+    expect(limitText(r100!.limit)).toContain('estimación propia');
+    // Tracked but no sales seen: 0, not Umbral's number.
+    expect(est.find((r) => r.product === 200)).toMatchObject({ soldPerDay: 0, soldSource: 'own' });
+    const young = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, ownSales: { ...own, hours: 23 } });
+    expect(young.find((r) => r.product === 100)).toMatchObject({ soldPerDay: 1000, soldSource: 'umbral' });
+    expect(rows.find((r) => r.product === 100)?.soldSource).toBe('umbral');
+    const paces = new Map([[100, { sales: 5, units: 70, perDay: 10, returned: 0, sellThrough: 1 }]]);
+    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, paces, ownSales: own });
+    expect(real.find((r) => r.product === 100)?.limit.source).toBe('real');
   });
 
   it('stops adding crafts once the gold budget is spent, partially filling the last dish', () => {
