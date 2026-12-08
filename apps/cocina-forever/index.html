@@ -14,26 +14,23 @@
   </head>
   <body>
     <header class="top">
-      <div class="brand">
-        <h1>🍲 Cocina Forever</h1>
-        <p class="sub">Qué cocinar en WoW Forever para vender en la subasta</p>
-      </div>
-      <div class="top-right">
-        <button id="helpOpen" class="btn" type="button">❓ Cómo se usa</button>
-        <div id="source" class="source" aria-live="polite"></div>
-      </div>
+      <h1>🍲 Cocina Forever</h1>
+      <div id="source" class="source" aria-live="polite"></div>
+      <button id="helpOpen" class="btn btn-icon" type="button" title="Cómo se usa" aria-label="Cómo se usa">❓</button>
     </header>
     <dialog id="help" class="help" aria-labelledby="helpTitle">
       <div class="help-card">
         <form method="dialog"><button class="help-close" aria-label="Cerrar">✕</button></form>
         <h2 id="helpTitle">❓ Cómo se usa</h2>
         <ol class="help-steps">
-          <li>🧩 Instala <b>CraftProfit</b>. Abre tu ventana de cocina.</li>
-          <li>💾 Escanea con <b>Auctionator</b> y escribe <b>/reload</b>.</li>
-          <li>🔄 <b>Actualizar</b> → elige tu carpeta <b>WTF</b> (Chrome/Edge). O arrastra los <b>.lua</b>.</li>
-          <li>⚙️ Elige Personaje, Región, Reinos y Subasta.</li>
-          <li>✨ <b>Sugerir</b> o escribe cuántas en «Hacer».</li>
-          <li>📋 <b>Copiar para Auctionator</b> y compra.</li>
+          <li>🧩 Instala <b>CraftProfit</b>, <b>Auctionator</b> y <b>Libro de Subasta</b>.</li>
+          <li>🍲 Abre tu cocina · 💾 escanea la subasta · escribe <b>/reload</b>.</li>
+          <li>🔄 <b>Actualizar</b> → elige tu carpeta <b>WTF</b> una vez (Chrome/Edge).</li>
+          <li>⚠️ Juego dentro de <b>Program Files</b>: Chrome no deja; suelta los <b>.lua</b>.</li>
+          <li>👤 Elige <b>Personaje</b> y <b>Subasta</b>.</li>
+          <li>⚙️ <b>Ajustes</b>: talento, cuota, horno, segundos por receta.</li>
+          <li>✨ <b>Sugerir</b> o escribe en <b>Hacer</b> → 📋 <b>Copiar para Auctionator</b>.</li>
+          <li>📊 <b>Estadísticas</b> y 📈 <b>Gráficos</b>: tus ventas, del Libro de Subasta.</li>
         </ol>
         <p class="help-foot">🔒 Tus archivos no salen de tu navegador.</p>
       </div>
@@ -43,7 +40,8 @@
       <a href="#estadisticas" data-tab="estadisticas">📊 Estadísticas</a>
       <a href="#graficos" data-tab="graficos">📈 Gráficos</a>
     </nav>
-    <section id="controls" class="controls" aria-label="Ajustes"></section>
+    <section id="controls" class="controls" aria-label="Controles"></section>
+    <div id="dropOverlay" class="drop-overlay" hidden>📂 Suelta aquí tus archivos</div>
     <main class="layout" id="tab-recetas">
       <section id="recipes" class="panel recipes" aria-label="Recetas"></section>
       <aside id="shopping" class="panel shopping" aria-label="Lista de la compra"></aside>
@@ -51,7 +49,7 @@
     <main id="tab-estadisticas" class="panel stats" aria-label="Estadísticas" hidden></main>
     <main id="tab-graficos" class="panel stats" aria-label="Gráficos" hidden></main>
     <footer class="foot">
-      Tus archivos se procesan en tu navegador y no salen de él. Precios:
+      Precios:
       <a href="https://umbralmarket.com/forever" target="_blank" rel="noopener">Data by Umbral Market</a>
       (datos de la API de Blizzard). Nombres e iconos: Wowhead. Recetas aprendibles: wow.gg.
     </footer>
