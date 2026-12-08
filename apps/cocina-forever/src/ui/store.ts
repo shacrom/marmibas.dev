@@ -10,7 +10,8 @@ export interface KnownEntry {
 
 export type StatsRange = '7' | '30' | 'all';
 
-export type SortKey = 'name' | 'known' | 'oven' | 'profit' | 'price' | 'spd' | 'days' | 'make';
+const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'price', 'spd', 'make'] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
 
 export interface UiState {
   region: string;
@@ -88,6 +89,8 @@ export function loadState(): UiState {
     const state = { ...structuredClone(DEFAULT_STATE), ...stored };
     // Before the automatic limit (no budgetGold yet) 200 was the fixed default: no manual cap now.
     if (!('budgetGold' in stored) && stored.maxPerDish === 200) state.maxPerDish = null;
+    // A column that no longer exists (the removed Existencias, key 'days') falls back to the default sort.
+    if (!SORT_KEYS.includes(state.sort?.key)) state.sort = structuredClone(DEFAULT_STATE.sort);
     return state;
   } catch {
     return structuredClone(DEFAULT_STATE);

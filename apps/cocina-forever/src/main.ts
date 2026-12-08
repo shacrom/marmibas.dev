@@ -6,7 +6,6 @@ import {
   feeFor,
   OVEN_ITEM_ID,
   shoppingList,
-  stockLevel,
   suggest,
   type PriceContext,
   type RecipeRow,
@@ -171,11 +170,6 @@ function timeUtc(unix: number): string {
 function timeLocal(unix: number): string {
   if (!unix) return '—';
   return new Date(unix * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
-}
-
-function days(d: number): string {
-  if (!Number.isFinite(d)) return '∞';
-  return d < 10 ? d.toFixed(1).replace('.', ',') : Math.round(d).toString();
 }
 
 function num(n: number, digits = 0): string {
@@ -404,8 +398,6 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
       return r.sell?.price ?? -Infinity;
     case 'spd':
       return r.soldPerDay;
-    case 'days':
-      return Number.isFinite(r.stockDays) ? r.stockDays : 1e9;
     case 'make':
       return state.plan[r.product] ?? 0;
   }
@@ -419,7 +411,6 @@ const COLUMNS: [SortKey, string, string][] = [
   ['profit', 'Beneficio/receta', 'num'],
   ['price', 'Precio', 'num'],
   ['spd', 'Ventas/día', 'num'],
-  ['days', 'Existencias', 'num'],
 ];
 
 function renderTable(): void {
@@ -442,7 +433,6 @@ function renderTable(): void {
     .map((r) => {
       const n = nameOf(r.product);
       const make = state.plan[r.product] ?? '';
-      const level = r.listed > 0 ? stockLevel(r.stockDays) : 'green';
       const profitCls = r.profit === null ? '' : r.profit > 0 ? 'pos' : 'neg';
       const flags = [
         !r.complete ? '<span class="tag warn" title="Falta el precio de algún ingrediente">coste incompleto</span>' : '',
@@ -458,13 +448,12 @@ function renderTable(): void {
         <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
         <td class="num">${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}</td>
-        <td class="num"><span class="stock ${level}">${r.listed > 0 ? days(r.stockDays) + ' d' : 'nada'}</span></td>
       </tr>`;
     })
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `<table><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="9" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody></table>`
+    ? `<table><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="8" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody></table>`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
 }
 

@@ -429,28 +429,6 @@ input.make {
   border-color: #6b4a18;
 }
 
-.stock {
-  display: inline-block;
-  min-width: 48px;
-  padding: 1px 6px;
-  border-radius: 10px;
-  text-align: center;
-  color: #fff;
-}
-
-.stock.green {
-  background: var(--green);
-}
-
-.stock.yellow {
-  background: var(--yellow);
-  color: #1b1405;
-}
-
-.stock.red {
-  background: var(--red);
-}
-
 /* ------------------------------------------------------------ shopping */
 
 .cards {
