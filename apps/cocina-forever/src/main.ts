@@ -44,6 +44,8 @@ import {
 import { STATIC_DATA } from './data/static-data.js';
 import {
   DEFAULT_CHARACTER,
+  clearFilters,
+  filtersActive,
   knownFor,
   loadCachedData,
   loadScan,
@@ -314,6 +316,7 @@ function renderHeader(): void {
       <label class="recipe-only">Subasta${houseSelect()}</label>
       <label class="check recipe-only"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
       <label class="check recipe-only"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
+      ${filtersActive(state) ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
       <span class="ctl-buttons recipe-only">
         <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
         <button id="clear" class="btn" type="button">Vaciar</button>
@@ -1190,6 +1193,10 @@ function bind(): void {
       $<HTMLInputElement>('#files').click();
     } else if (t.id === 'folderRefresh' || t.id === 'folderChange') {
       void refreshFromFolder(t.id === 'folderChange');
+    } else if (t.id === 'showAll') {
+      clearFilters(state);
+      persist();
+      renderAll();
     } else if (t.id === 'clear') {
       state.plan = {};
       flash = '';
