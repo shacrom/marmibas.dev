@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { hashPassword, type AuthEnv } from '../server/auth.js';
 import { defaultDeps, login, logout, me, meData, meSettings, syncUpload, type Deps } from '../server/routes.js';
 import { DEFAULT_OWNER_SETTINGS } from '../server/settings.js';
-import { memoryStore, StoreConflict, updateState, type StateStore } from '../server/store.js';
+import { memoryStore, StoreConflict, strongEtag, updateState, type StateStore } from '../server/store.js';
 
 const NOW = 1_800_000_000;
 const TOKEN = 'k'.repeat(43);
@@ -154,6 +154,11 @@ describe('storage adapter', () => {
     expect((await inner.read()).state.updatedAt).toBe(5);
     const always: StateStore = { read: () => inner.read(), write: async () => Promise.reject(new StoreConflict('race')) };
     await expect(updateState(always, () => undefined)).rejects.toThrow(StoreConflict);
+  });
+
+  it('turns the weak ETag of a Blob read into the strong one writes compare', () => {
+    expect(strongEtag('W/"abc"')).toBe('"abc"');
+    expect(strongEtag('"abc"')).toBe('"abc"');
   });
 
   it('memory store refuses a stale etag', async () => {

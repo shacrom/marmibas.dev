@@ -27,7 +27,8 @@ and the Iron Oven station from wow.gg. The server resolves any id missing from i
 ## Player files
 
 `CraftProfit.lua` (known recipes) is read in the browser with a small Lua table reader and
-kept in `localStorage`. It is never uploaded. The shopping list always shows the full
+kept in `localStorage`. Manually loaded files are never uploaded (only the sync client uploads,
+see «Server sync»). The shopping list always shows the full
 quantity to buy; bag contents are not read.
 
 In Chrome and Edge (desktop) the owner can grant read access to the WoW `WTF` folder once
@@ -154,18 +155,104 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 - Stored states from before this change with the old fixed default of 200 are migrated to no cap.
 - File status is one small muted line; details are in its tooltip.
 
+## Server sync (owner only)
+
+The PC client (`sync/`) uploads the addon files whenever the game writes them; the owner logs in
+on the page to use them. Without logging in the page works exactly as before (local files only).
+
+- `POST /api/sync` (`Authorization: Bearer $COCINA_SYNC_TOKEN`, `application/gzip` JSON, ≤ 4 MB,
+  unknown fields rejected): parses the files server-side with the page's own readers
+  (`server/sync.ts`) and keeps only known cooking recipes per character, the Auctionator scan
+  reduced to cooking item ids, and the merged Libro de Subasta history (same entry `uid` = same
+  entry, else the composite key; an emptied file never removes anything). Raw files are not kept.
+  An older file never replaces a newer one.
+- Storage: one private JSON document in Vercel Blob (`sync/state.json`, store
+  `cocina-forever-sync`), written with ETag optimistic concurrency (`server/store.ts`). One owner
+  and a few uploads a day do not need a database.
+- Login (`server/auth.ts`): one user, `COCINA_USER` + `COCINA_PASSWORD_HASH` (scrypt), compared in
+  constant time; signed `cf_session` cookie (httpOnly, Secure, SameSite=Lax, 30 days) keyed with
+  `COCINA_SESSION_SECRET` and the password hash, so changing the password logs everyone out.
+  At most 5 failed logins per IP and 30 overall per 15 minutes (`server/ratelimit.ts`).
+- `GET /api/me`, `GET /api/me/data` (ETag, 304 when unchanged), `PUT /api/me/settings` need the
+  session. Umbral data is never part of these responses.
+- Page (`src/ui/account.ts`): **🔑 Entrar**; once logged in it polls `/api/me/data` every 30 s and on
+  focus, shows `Sincronizado: recetas HH:MM · escaneo HH:MM · libro HH:MM`, and when the PC brings
+  new data it rebuilds the plan with ✨ Sugerir's logic (`Plan actualizado HH:MM (datos de tu PC
+  HH:MM)`); manual «Hacer» edits stay until the next upload. Settings (house, character, talent,
+  share, caps, oven, budget, scan realm, vendor prices) are saved on the server. **🔄 Sincronizar**
+  re-reads the server; a warning shows when the PC never uploaded or has been silent for a day.
+
 ## Environment
 
-| Variable      | Required | Purpose                                                        |
-| ------------- | -------- | -------------------------------------------------------------- |
-| `CRON_SECRET` | optional | When set, `/api/refresh` only accepts Vercel's cron requests. |
+| Variable                | Required  | Purpose                                                        |
+| ----------------------- | --------- | -------------------------------------------------------------- |
+| `CRON_SECRET`           | optional  | When set, `/api/refresh` only accepts Vercel's cron requests. |
+| `BLOB_READ_WRITE_TOKEN` | sync      | Set by the connected Blob store.                               |
+| `COCINA_SYNC_TOKEN`     | sync      | Bearer token of the PC client (≥ 32 chars).                    |
+| `COCINA_SESSION_SECRET` | login     | Cookie signing key (≥ 32 chars).                               |
+| `COCINA_USER`           | login     | Owner user name.                                               |
+| `COCINA_PASSWORD_HASH`  | login     | `node scripts/hash-password.mjs` output.                       |
+| `COCINA_SYNC_BLOB_PATH` | optional  | Blob pathname for local tests (default `sync/state.json`).     |
+
+## Sincronización automática (guía para el dueño)
+
+Tu PC sube solo los archivos de los addons a la web cada vez que el juego los guarda; tú entras en
+https://wow.marmibas.dev con tu contraseña y ves qué cocinar y qué comprar, sin cargar nada a mano.
+
+### 1. Poner la contraseña (una vez)
+
+```sh
+cd apps/cocina-forever
+node scripts/hash-password.mjs          # te pide la contraseña dos veces y imprime el hash
+vercel env add COCINA_USER production           # escribe tu usuario
+vercel env add COCINA_PASSWORD_HASH production  # pega el hash (empieza por scrypt$)
+vercel deploy --prod                            # o vuelve a desplegar desde el panel de Vercel
+```
+
+También puedes crear `COCINA_USER` y `COCINA_PASSWORD_HASH` en el panel de Vercel (proyecto
+`cocina-forever` → Settings → Environment Variables → Production) y luego **Redeploy**.
+
+### 2. Instalar el sincronizador
+
+Necesitas Node.js 18 o superior y el token de sincronización (`COCINA_SYNC_TOKEN`; en el Mac ya
+está en `~/.cocina-forever/config.json`, cópialo de ahí, nunca lo subas a git).
+
+**Mac**
+
+```sh
+sh apps/cocina-forever/sync/install-macos.sh "/Applications/World of Warcraft/_forever_/WTF"
+```
+
+Arranca solo al iniciar sesión (launchd, `dev.marmibas.cocina-sync`). Registro:
+`~/.cocina-forever/sync.log`. Quitarlo: `sh install-macos.sh --uninstall`.
+
+**Windows** (PowerShell, copiando la carpeta `sync` al PC):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Wtf "C:\...\World of Warcraft\_forever_\WTF"
+```
+
+Te pide el token una vez y crea la tarea programada `CocinaForeverSync` (al iniciar sesión, sin
+ventana). Registro: `%USERPROFILE%\.cocina-forever\sync.log`. Quitarlo: `-Uninstall`.
+
+### 3. Qué pasa al jugar
+
+1. Escaneas la subasta con Auctionator, cocinas, vendes…
+2. Escribes **/reload** o sales del juego: WoW guarda `Auctionator.lua`, `LibroDeSubasta.lua` y
+   `CraftProfit.lua`.
+3. A los pocos segundos el sincronizador sube los que cambiaron (también revisa cada minuto).
+4. La web (con sesión iniciada) lo recoge en menos de 30 s, rehace el plan y la lista de la compra.
+   Pulsa **🔄 Sincronizar** si no quieres esperar.
+
+Comandos a mano: `node ~/.cocina-forever/app/cocina-sync.mjs sync` (subir ya, `--force` para
+todo), `status` (qué se subió y cuándo), `watch` (lo que ejecuta el arranque automático).
 
 ## Scripts
 
 ```sh
 npm install
 npm run dev        # Vite + local /api handlers against the live Umbral API
-npm test           # Lua reader, parsers, Auctionator scan, Libro de Subasta merge and stats, charts, WTF discovery, calculations, export, refresh
+npm test           # auth, sync API and client, Lua reader, parsers, Auctionator scan, Libro de Subasta merge and stats, charts, WTF discovery, calculations, export, refresh
 npm run typecheck
 npm run build
 ```

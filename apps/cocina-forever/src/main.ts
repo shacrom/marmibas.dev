@@ -56,6 +56,20 @@ import {
   type UiState,
 } from './ui/store.js';
 import { safeLocalStorage, setupTutorial } from './ui/tutorial.js';
+import {
+  applySettings,
+  fetchMe,
+  fetchSynced,
+  latestCharacter,
+  login,
+  logout,
+  pcDataTime,
+  POLL_MS,
+  saveSettings,
+  settingsFromState,
+  staleWarning,
+  type SyncedData,
+} from './ui/account.js';
 import { ensureRead, folderAccessSupported, loadFolder, pickFolder, saveFolder, type FolderHandle } from './ui/folder.js';
 import { barChart, dailyChart, emptyChart, scatterChart } from './ui/charts.js';
 import { clearHistory, downloadText, loadHistory, saveHistory } from './ui/history.js';
@@ -170,6 +184,7 @@ function plan(): Map<number, number> {
 
 function persist(): void {
   saveState(state);
+  scheduleSettingsPush();
 }
 
 function timeUtc(unix: number): string {
@@ -236,6 +251,7 @@ async function fetchData(): Promise<void> {
   } catch (err) {
     loadError = err instanceof Error ? err.message : String(err);
   }
+  autoPlan();
   renderAll();
 }
 
@@ -580,6 +596,7 @@ function auctionatorText(): string {
 // ---------------------------------------------------------------- render all
 
 function renderAll(): void {
+  renderAccount();
   renderHeader();
   renderSource();
   renderTable();
@@ -741,6 +758,209 @@ function renderCharts(): void {
       ${card('Ingresos, coste y pérdidas', totals)}
       ${card('Real vs. estimado (por plato)', barChart(perDish, { valueLabel: 'Real', compareLabel: 'Estimado' }))}
     </div>`;
+}
+
+// ---------------------------------------------------------------- owner account (synced from the PC)
+
+let ownerUser: string | null = null;
+let synced: SyncedData | null = null;
+let syncedEtag: string | null = null;
+let syncError = '';
+let syncBusy = false;
+/** settingsAt of the server settings already applied or saved by this page. */
+let settingsAt = 0;
+let pushedSettings = '';
+let pushTimer: ReturnType<typeof setTimeout> | null = null;
+const PLAN_KEY = 'cocina-forever:auto-plan';
+
+interface AutoPlan {
+  /** synced.updatedAt the plan was made for. */
+  sig: number;
+  at: number;
+  pc: number;
+}
+
+function readAutoPlan(): AutoPlan | null {
+  try {
+    return JSON.parse(localStorage.getItem(PLAN_KEY) ?? 'null') as AutoPlan | null;
+  } catch {
+    return null;
+  }
+}
+
+function currentSettings(): string {
+  return JSON.stringify(settingsFromState(state, scan?.chosen ?? null));
+}
+
+/** Saves the planner settings on the server (debounced) so every device uses the same ones. */
+function scheduleSettingsPush(): void {
+  if (!ownerUser || !synced) return;
+  if (pushTimer) clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    const body = currentSettings();
+    if (body === pushedSettings) return;
+    pushedSettings = body;
+    saveSettings(JSON.parse(body))
+      .then((at) => {
+        settingsAt = at;
+      })
+      .catch((err: unknown) => {
+        pushedSettings = '';
+        syncError = `No se pudieron guardar los ajustes: ${err instanceof Error ? err.message : err}`;
+        renderAccount();
+      });
+  }, 800);
+}
+
+/** New data from the PC: recipes, scan and Libro de Subasta replace the manual file loading. */
+function applySynced(d: SyncedData): void {
+  synced = d;
+  let houseChanged = false;
+  if (d.settings && d.settingsAt > settingsAt) {
+    houseChanged = applySettings(state, d.settings);
+    settingsAt = d.settingsAt;
+    pushedSettings = JSON.stringify(d.settings);
+  }
+  for (const [pj, r] of Object.entries(d.recipes)) state.known[pj] = r.known;
+  if (!d.settings?.character && (state.character === DEFAULT_CHARACTER || !d.recipes[state.character])) {
+    state.character = latestCharacter(d) ?? state.character;
+  }
+  if (d.scan) {
+    scan = {
+      fileTime: d.scan.fileTime,
+      realms: d.scan.realms,
+      unreadable: d.scan.unreadable,
+      chosen: d.settings?.scanRealm ?? scan?.chosen ?? null,
+    };
+    saveScan(scan);
+  }
+  if (d.libro) {
+    libro = mergeLibro(libro, d.libro.libro).libro;
+    void saveHistory(libro);
+  }
+  saveState(state);
+  if (!d.settings) scheduleSettingsPush();
+  if (houseChanged) void fetchData();
+  autoPlan();
+}
+
+/**
+ * When the PC brings new data, the plan is rebuilt with ✨ Sugerir's logic and the saved
+ * settings. Manual edits of «Hacer» stay until the next upload.
+ */
+function autoPlan(): void {
+  if (!ownerUser || !synced || !data || !synced.updatedAt) return;
+  if (readAutoPlan()?.sig === synced.updatedAt) return;
+  computeRows();
+  const picks = suggest(rowsCache, 5, state.budgetGold === null ? null : Math.round(state.budgetGold * 10000));
+  state.plan = Object.fromEntries(picks);
+  saveState(state);
+  try {
+    localStorage.setItem(PLAN_KEY, JSON.stringify({ sig: synced.updatedAt, at: Math.floor(Date.now() / 1000), pc: pcDataTime(synced) }));
+  } catch {
+    // Without storage the plan is just rebuilt on the next visit.
+  }
+}
+
+async function pollSynced(force = false): Promise<void> {
+  if (!ownerUser || syncBusy) return;
+  syncBusy = true;
+  try {
+    const result = await fetchSynced(force ? null : syncedEtag);
+    syncError = '';
+    if (result.status === 'logged-out') {
+      ownerUser = null;
+      synced = null;
+      syncedEtag = null;
+    } else if (result.status === 'ok') {
+      syncedEtag = result.etag;
+      applySynced(result.data);
+    }
+    if (force && synced) {
+      flash = synced.lastUpload ? `Datos de tu PC al día (última subida ${fileTime(synced.lastUpload.at * 1000)})` : 'Tu PC todavía no ha subido nada';
+    }
+  } catch (err) {
+    syncError = `No se pudo sincronizar: ${err instanceof Error ? err.message : err}`;
+  } finally {
+    syncBusy = false;
+  }
+  renderAll();
+}
+
+function renderAccount(): void {
+  const el = $('#account');
+  const line = $('#syncLine');
+  if (!ownerUser) {
+    el.innerHTML = '<button id="loginOpen" class="btn" type="button" title="Entra para ver lo que sube tu PC">🔑 Entrar</button>';
+    line.hidden = true;
+    return;
+  }
+  el.innerHTML = `<button id="syncNow" class="btn btn-gold" type="button" title="Vuelve a leer lo último que subió tu PC" ${syncBusy ? 'disabled' : ''}>🔄 Sincronizar</button>
+    <button id="logoutBtn" class="btn btn-icon" type="button" title="Salir (${esc(ownerUser)})" aria-label="Salir">🚪</button>`;
+  const parts: string[] = [];
+  if (synced) {
+    const at = (label: string, t: number | undefined) => (t ? `<span>${label} <b>${esc(fileTime(t * 1000))}</b></span>` : '');
+    const latestRecipes = Math.max(0, ...Object.values(synced.recipes).map((r) => r.syncedAt));
+    parts.push(
+      '<span>Sincronizado:</span>',
+      at('recetas', latestRecipes || undefined),
+      at('escaneo', synced.scan?.syncedAt),
+      at('libro', synced.libro?.syncedAt)
+    );
+    const plan = readAutoPlan();
+    if (plan && plan.sig === synced.updatedAt) {
+      parts.push(`<span class="flash">Plan actualizado ${esc(fileTime(plan.at * 1000))} (datos de tu PC ${esc(fileTime(plan.pc * 1000))})</span>`);
+    }
+    const warn = staleWarning(synced, Math.floor(Date.now() / 1000));
+    if (warn) parts.push(`<span class="err">${esc(warn)}</span>`);
+  }
+  if (syncError) parts.push(`<span class="err">${esc(syncError)}</span>`);
+  line.innerHTML = parts.filter(Boolean).join('');
+  line.hidden = parts.length === 0;
+}
+
+function bindAccount(): void {
+  const dialog = $('#login') as HTMLDialogElement;
+  $('#account').addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.id === 'loginOpen') {
+      $('#loginError').textContent = '';
+      dialog.showModal();
+      $<HTMLInputElement>('#loginUser').focus();
+    } else if (t.id === 'syncNow') {
+      void pollSynced(true);
+    } else if (t.id === 'logoutBtn') {
+      void logout().then(() => {
+        ownerUser = null;
+        synced = null;
+        syncedEtag = null;
+        flash = 'Has salido: la página vuelve a leer solo los archivos que cargues';
+        renderAll();
+      });
+    }
+  });
+  $('#loginForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const user = $<HTMLInputElement>('#loginUser').value.trim();
+    const password = $<HTMLInputElement>('#loginPassword');
+    login(user, password.value)
+      .then((name) => {
+        ownerUser = name;
+        password.value = '';
+        dialog.close();
+        void pollSynced(true);
+      })
+      .catch((err: unknown) => {
+        $('#loginError').textContent = err instanceof Error ? err.message : String(err);
+      });
+  });
+  setInterval(() => {
+    if (document.visibilityState === 'visible') void pollSynced();
+  }, POLL_MS);
+  window.addEventListener('focus', () => void pollSynced());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void pollSynced();
+  });
 }
 
 // ---------------------------------------------------------------- files
@@ -1002,6 +1222,7 @@ function bind(): void {
     if (t.id !== 'scanRealm' || !scan) return;
     scan.chosen = t.value || null;
     saveScan(scan);
+    scheduleSettingsPush();
     renderAll();
   });
 
@@ -1127,6 +1348,7 @@ function bindPageDrop(): void {
 
 tab = tabFromHash();
 bind();
+bindAccount();
 setupTutorial($('#help') as HTMLDialogElement, $('#helpOpen'), safeLocalStorage());
 renderAll();
 void restoreFolder();
@@ -1138,3 +1360,8 @@ void loadHistory().then((stored) => {
 });
 void fetchData();
 setInterval(() => void fetchData(), REFRESH_MS);
+void fetchMe().then((user) => {
+  ownerUser = user;
+  if (user) void pollSynced();
+  else renderAccount();
+});

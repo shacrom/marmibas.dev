@@ -1070,3 +1070,39 @@ body:not([data-tab='recetas']) .controls .recipe-only {
   white-space: nowrap;
   border: 0;
 }
+
+/* ------------------------------------------------------------ owner account (synced from the PC) */
+.account {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+}
+
+.sync-line {
+  margin: -6px 0 10px;
+  padding: 0 16px;
+}
+
+.sync-line[hidden] {
+  display: none;
+}
+
+.sync-line b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.login-form {
+  display: grid;
+  gap: 10px;
+}
+
+.login-form label {
+  display: grid;
+  gap: 4px;
+}
+
+.login-form .err:empty {
+  display: none;
+}

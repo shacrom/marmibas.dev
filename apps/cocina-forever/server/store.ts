@@ -115,6 +115,11 @@ export function memoryStore(initial: SyncedState | null = null): StateStore & { 
 
 const PATHNAME = 'sync/state.json';
 
+/** Blob reads may return a weak ETag (`W/"…"`, compressed transfer); writes need the strong one. */
+export function strongEtag(etag: string): string {
+  return etag.replace(/^W\//, '');
+}
+
 export function blobStore(pathname = PATHNAME): StateStore {
   return {
     async read() {
@@ -123,7 +128,7 @@ export function blobStore(pathname = PATHNAME): StateStore {
       if (!res || res.statusCode !== 200) return { state: emptyState(), etag: null };
       const text = await new Response(res.stream).text();
       const parsed = JSON.parse(text) as SyncedState;
-      return { state: { ...emptyState(), ...parsed }, etag: res.blob.etag };
+      return { state: { ...emptyState(), ...parsed }, etag: strongEtag(res.blob.etag) };
     },
     async write(state, etag) {
       const { put, BlobPreconditionFailedError, BlobError } = await import('@vercel/blob');
@@ -148,6 +153,6 @@ export function blobStore(pathname = PATHNAME): StateStore {
 let defaultStore: StateStore | null = null;
 
 export function stateStore(): StateStore {
-  defaultStore ??= blobStore();
+  defaultStore ??= blobStore(process.env.COCINA_SYNC_BLOB_PATH || PATHNAME);
   return defaultStore;
 }
