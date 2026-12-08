@@ -5,7 +5,6 @@ import {
   emptyLibro,
   entryKey,
   exportLibro,
-  importLibroBackup,
   LibroError,
   mergeLibro,
   parseLibro,
@@ -128,10 +127,10 @@ describe('ids and backups', () => {
     expect(resolveId({ nombre: 'Nada' }, {}, app)).toBeUndefined();
   });
 
-  it('round-trips a JSON backup', () => {
+  it('exports the whole history as a JSON backup', () => {
     const libro: Libro = mergeLibro(emptyLibro(), parseLibro(REAL)).libro;
-    expect(importLibroBackup(exportLibro(libro, 0))).toEqual(libro);
-    expect(() => importLibroBackup('{"x":1}')).toThrow(LibroError);
+    const backup = JSON.parse(exportLibro(libro, 0));
+    expect(backup).toEqual({ libroDeSubasta: libro, exportado: new Date(0).toISOString(), version: 1 });
   });
 });
 

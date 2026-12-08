@@ -126,10 +126,6 @@ h2 {
   gap: 6px;
 }
 
-.ctl-buttons.files {
-  margin-left: auto;
-}
-
 #house {
   max-width: 100%;
 }
@@ -249,21 +245,6 @@ a:focus-visible {
 
 .flash {
   color: var(--gold);
-}
-
-.drop-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: rgba(12, 10, 7, 0.82);
-  border: 3px dashed var(--gold);
-  color: var(--gold);
-  font: 700 1.4rem Cinzel, Georgia, serif;
-  text-align: center;
-  pointer-events: none;
 }
 
 /* ------------------------------------------------------------ layout */
@@ -617,10 +598,6 @@ button.link {
     flex-basis: 100%;
     justify-content: flex-start;
     text-align: left;
-  }
-
-  .ctl-buttons.files {
-    margin-left: 0;
   }
 
   .controls > .ctl-row > label:not(.check) {

@@ -17,30 +17,16 @@ import {
   appNameIndex,
   emptyLibro,
   exportLibro,
-  importLibroBackup,
-  LIST_NAMES,
   libroSize,
   mergeLibro,
-  parseLibro,
   type Libro,
-  type ListName,
 } from './core/libro.js';
 import { limitText, salesPaces } from './core/limit.js';
-import { buildPriceContext, cookingIds as sharedCookingIds, cookingProducts } from './core/plan.js';
+import { buildPriceContext } from './core/plan.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml } from './core/money.js';
-import { parseCraftProfit } from './core/savedvars.js';
-import { binaryString, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
+import { pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
-import {
-  allCharacters,
-  discoverWtf,
-  pickAccount,
-  pickCharacter,
-  WtfError,
-  type FileEntry,
-  type WtfLayout,
-} from './core/wtf.js';
 import { STATIC_DATA } from './data/static-data.js';
 import {
   DEFAULT_CHARACTER,
@@ -72,9 +58,8 @@ import {
   staleWarning,
   type SyncedData,
 } from './ui/account.js';
-import { ensureRead, folderAccessSupported, loadFolder, pickFolder, saveFolder, type FolderHandle } from './ui/folder.js';
 import { barChart, dailyChart, emptyChart, scatterChart } from './ui/charts.js';
-import { clearHistory, downloadText, loadHistory, saveHistory } from './ui/history.js';
+import { clearHistory, downloadText, forgetLegacyFolder, loadHistory, saveHistory } from './ui/history.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const ICON_URL = 'https://wow.zamimg.com/images/wow/icons/large/';
@@ -85,13 +70,6 @@ let data: DataPayload | null = loadCachedData<DataPayload>();
 let loadError = '';
 let flash = '';
 
-// WoW folder access (File System Access API).
-const folderSupported = folderAccessSupported();
-let folder: FolderHandle | null = null;
-let folderGranted = false;
-let folderBusy = false;
-/** Characters with a CraftProfit.lua in the folder, for the character selector. */
-let folderCharacters: string[] = [];
 let scan: StoredScan | null = loadScan();
 /** Item id -> where its auction price came from, refreshed by priceContext(). */
 let priceSources: Record<string, PriceSource> = {};
@@ -101,9 +79,6 @@ let libroLoaded = false;
 let confirmClear = false;
 type Tab = 'recetas' | 'estadisticas' | 'graficos';
 let tab: Tab = 'recetas';
-/** File name -> last-modified time of the last read. */
-const readTimes = new Map<string, number>();
-
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 // ---------------------------------------------------------------- helpers
@@ -170,10 +145,6 @@ function sourceTag(id: number, outlier = false): string {
   return src === 'scan'
     ? '<span class="src src-scan" title="Precio de tu escaneo de Auctionator">escaneo</span>'
     : '<span class="src src-umbral" title="Precio de Umbral Market">Umbral</span>';
-}
-
-function cookingIds(): Set<number> {
-  return sharedCookingIds(data?.recipes ?? [], STATIC_DATA);
 }
 
 function plan(): Map<number, number> {
@@ -260,7 +231,6 @@ async function fetchData(): Promise<void> {
 // ---------------------------------------------------------------- render: header
 
 const SETTINGS_OPEN_KEY = 'cocina-forever:settings-open';
-const FILES_NOTE = 'Se leen en tu navegador; no se suben a ningún sitio.';
 let settingsOpen = readFlag(SETTINGS_OPEN_KEY);
 
 function readFlag(key: string): boolean {
@@ -303,7 +273,7 @@ function houseSelect(): string {
 }
 
 function renderHeader(): void {
-  const characters = [...new Set([state.character, ...folderCharacters, ...Object.keys(state.known)])].filter(Boolean);
+  const characters = [...new Set([state.character, ...Object.keys(state.known)])].filter(Boolean);
   const numField = (id: string, label: string, title: string, value: number | null, attrs: string) =>
     `<label${title ? ` title="${esc(title)}"` : ''}>${label}<input id="${id}" type="number" ${attrs} value="${value ?? ''}"></label>`;
 
@@ -321,7 +291,6 @@ function renderHeader(): void {
         <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
         <button id="clear" class="btn" type="button">Vaciar</button>
       </span>
-      ${renderFiles()}
     </div>
     <details id="settings" class="settings recipe-only" ${settingsOpen ? 'open' : ''}>
       <summary>⚙️ Ajustes</summary>
@@ -332,7 +301,6 @@ function renderHeader(): void {
         ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
         ${numField('secondsPerCraft', 's/receta', "Segundos por receta (Cookie's Stirring Rod: −25 %)", state.secondsPerCraft, 'min="0.5" max="10" step="0.25"')}
-        ${folder ? `<button id="folderChange" class="btn" type="button" title="Carpeta actual: ${esc(folder.name)}">📁 Cambiar carpeta</button>` : ''}
       </div>
     </details>
     ${renderFileStatus()}`;
@@ -346,40 +314,18 @@ function fileTime(ms: number): string {
     : `${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} ${time}`;
 }
 
-/** "🔄 Actualizar" (WoW folder, or the file picker where folders are not supported) + a file-picker icon. */
-function renderFiles(): string {
-  const input = '<input id="files" type="file" accept=".lua,.json,text/plain,application/json" multiple hidden>';
-  const pickTitle = `Elegir CraftProfit.lua, Auctionator.lua o LibroDeSubasta.lua (también puedes soltarlos en la página). ${FILES_NOTE}`;
-  if (!folderSupported) {
-    return `<span class="ctl-buttons files">${input}
-      <button id="filesPick" class="btn btn-gold" type="button" title="${esc(pickTitle)}">🔄 Actualizar</button></span>`;
-  }
-  const status = !folder
-    ? 'Elige una vez tu carpeta WTF de WoW; luego basta con pulsar Actualizar tras un /reload.'
-    : folderGranted
-      ? `Relee la carpeta ${folder.name}.`
-      : `Carpeta ${folder.name}: pulsa para volver a dar permiso.`;
-  return `<span class="ctl-buttons files">${input}
-    <button id="folderRefresh" class="btn btn-gold" type="button" title="${esc(`${status} ${FILES_NOTE}`)}" ${folderBusy ? 'disabled' : ''}>🔄 Actualizar</button>
-    <button id="filesPick" class="btn btn-icon" type="button" title="${esc(pickTitle)}" aria-label="Elegir archivos">📂</button></span>`;
-}
-
-/** One small muted line: recipes known, last read, history size and the last message. */
+/** One small muted line: recipes known, history size and the last message. */
 function renderFileStatus(): string {
   const knownCount = knownFor(state).size;
   const fromFile = (state.known[state.character]?.length ?? 0) > 0;
-  const lastRead = Math.max(0, ...readTimes.values());
   const parts = [
     `<span class="recipe-only">${knownCount} recetas${fromFile ? '' : ' (lista inicial)'}</span>`,
-    lastRead ? `<span>leído ${esc(fileTime(lastRead))}</span>` : '',
     libroSize(libro) ? `<span>Libro ${libroSize(libro)} apuntes</span>` : '',
     flash ? `<span class="flash">${esc(flash)}</span>` : '',
   ].filter(Boolean);
   const details = [
-    fromFile ? `Recetas de CraftProfit.lua (${state.character})` : 'Lista inicial de recetas: carga CraftProfit.lua para actualizarla',
-    ...[...readTimes].map(([n, t]) => `${n} ${fileTime(t)}`),
+    fromFile ? `Recetas de CraftProfit.lua (${state.character})` : 'Lista inicial de recetas: entra con 🔑 para usar las que sube tu PC',
     scan ? `Escaneo de Auctionator del ${fileTime(scan.fileTime * 1000)}` : '',
-    folder ? `Carpeta: ${folder.name}` : '',
   ].filter(Boolean);
   return `<p class="file-status" title="${esc(details.join('\n'))}">${parts.join('')}</p>`;
 }
@@ -664,7 +610,7 @@ function statsToolbar(): string {
 
 function libroEmpty(): string {
   return `<p class="chart-empty">${
-    libroLoaded ? 'Aún no hay datos del Libro de Subasta. Pulsa 🔄 Actualizar o suelta <b>LibroDeSubasta.lua</b> en la página.' : 'Cargando historial…'
+    libroLoaded ? 'Aún no hay datos del Libro de Subasta. Entra con 🔑 y escribe <b>/reload</b> en el juego: tu PC los sube solo.' : 'Cargando historial…'
   }</p>`;
 }
 
@@ -815,7 +761,7 @@ function scheduleSettingsPush(): void {
   }, 800);
 }
 
-/** New data from the PC: recipes, scan and Libro de Subasta replace the manual file loading. */
+/** New data from the PC: recipes, scan and Libro de Subasta. */
 function applySynced(d: SyncedData): void {
   synced = d;
   let houseChanged = false;
@@ -937,7 +883,7 @@ function bindAccount(): void {
         ownerUser = null;
         synced = null;
         syncedEtag = null;
-        flash = 'Has salido: la página vuelve a leer solo los archivos que cargues';
+        flash = 'Has salido: entra con 🔑 para ver los datos que sube tu PC';
         renderAll();
       });
     }
@@ -966,177 +912,6 @@ function bindAccount(): void {
   });
 }
 
-// ---------------------------------------------------------------- files
-
-interface ReadFile {
-  name: string;
-  text: string;
-  lastModified: number;
-  /** Character the file belongs to, when its folder says so. */
-  character?: string;
-}
-
-/** Applies one player file to the state, exactly like a dropped file. Returns a status message. */
-function ingest(file: ReadFile): string {
-  const { name, text } = file;
-  if (text.includes('AUCTIONATOR_PRICE_DATABASE')) return ingestAuctionator(file);
-  if (text.includes('LibroDeSubastaDB')) return ingestLibro(parseLibro(text), 'Libro de Subasta');
-  if (/\.json$/i.test(name) && text.includes('libroDeSubasta')) return ingestLibro(importLibroBackup(text), 'Copia del historial');
-  if (text.includes('CraftProfitCharDB')) {
-    const recipes = parseCraftProfit(text);
-    const cooking = cookingProducts(data?.recipes ?? [], STATIC_DATA);
-    const known = recipes.filter((r) => cooking.has(r.product));
-    if (file.character) state.character = file.character;
-    state.known[state.character] = known.map((r) => ({ product: r.product, min: r.min, max: r.max }));
-    return `CraftProfit: ${known.length} recetas de cocina para ${state.character}`;
-  }
-  return `${name}: no parece CraftProfit.lua, Auctionator.lua ni LibroDeSubasta.lua`;
-}
-
-const LIST_LABEL: Record<ListName, string> = {
-  compras: 'compras',
-  publicadas: 'publicadas',
-  ventas: 'ventas',
-  caducadas: 'caducadas',
-  canceladas: 'canceladas',
-  fabricadas: 'fabricadas',
-};
-
-/** Merges a Libro de Subasta file (or backup) into the stored history; nothing is ever removed. */
-function ingestLibro(incoming: Libro, label: string): string {
-  const { libro: merged, added } = mergeLibro(libro, incoming);
-  libro = merged;
-  confirmClear = false;
-  void saveHistory(libro).then((ok) => {
-    if (!ok) {
-      flash = 'No se pudo guardar el historial en este navegador: se perderá al cerrar la página.';
-      renderHeader();
-    }
-  });
-  const news = LIST_NAMES.filter((l) => added[l] > 0).map((l) => `${added[l]} ${LIST_LABEL[l]}`);
-  return `${label}: ${news.length ? `nuevo ${news.join(', ')}` : 'nada nuevo'} (${libroSize(libro)} apuntes guardados)`;
-}
-
-/** Auctionator.lua: keeps the cooking prices of every readable realm/faction. */
-function ingestAuctionator(file: ReadFile): string {
-  const ids = cookingIds();
-  const parsed = parseAuctionator(file.text, { fileTime: Math.floor(file.lastModified / 1000), keep: (id) => ids.has(id) });
-  scan = { fileTime: parsed.fileTime, realms: parsed.realms, unreadable: parsed.unreadable, chosen: scan?.chosen ?? null };
-  saveScan(scan);
-  const { key, candidates } = activeScan();
-  const realm = parsed.realms.find((r) => r.key === key);
-  if (realm) return `Auctionator: ${Object.keys(realm.items).length} precios de cocina (${realm.key})`;
-  if (candidates.length > 1) return 'Auctionator: elige el reino del escaneo arriba';
-  return 'Auctionator: no hay precios legibles en el archivo';
-}
-
-function ingestAll(files: ReadFile[], extra: string[] = []): void {
-  const messages: string[] = [];
-  for (const file of files) {
-    try {
-      messages.push(ingest(file));
-      readTimes.set(file.name, file.lastModified);
-    } catch (err) {
-      messages.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-  flash = [...messages, ...extra].join(' · ');
-  persist();
-  renderAll();
-}
-
-async function handleFiles(files: FileList | File[]): Promise<void> {
-  const read: ReadFile[] = [];
-  for (const file of Array.from(files)) {
-    let character: string | undefined;
-    if (state.character === DEFAULT_CHARACTER) {
-      const fromPath = /([^\\/]+)[\\/]SavedVariables/i.exec((file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '');
-      character = fromPath?.[1];
-    }
-    const text = isAuctionator(file.name) ? binaryString(new Uint8Array(await file.arrayBuffer())) : await file.text();
-    read.push({ name: file.name, text, lastModified: file.lastModified, character });
-  }
-  ingestAll(read);
-}
-
-// ---------------------------------------------------------------- WoW folder
-
-/** Auctionator.lua may hold CBOR bytes: it is read as a binary string, one char per byte. */
-function isAuctionator(name: string): boolean {
-  return /^auctionator\.lua$/i.test(name);
-}
-
-async function readEntry(entry: FileEntry, character?: string): Promise<ReadFile> {
-  const f = await entry.getFile();
-  const text = isAuctionator(entry.name) && f.arrayBuffer ? binaryString(new Uint8Array(await f.arrayBuffer())) : await f.text();
-  return { name: entry.name, text, lastModified: f.lastModified, character };
-}
-
-/** "🔄 Actualizar": picks the folder the first time, then re-reads the player files. */
-async function refreshFromFolder(change = false): Promise<void> {
-  if (folderBusy) return;
-  folderBusy = true;
-  try {
-    if (!folder || change) {
-      try {
-        folder = await pickFolder();
-      } catch (err) {
-        if ((err as DOMException)?.name !== 'AbortError') flash = `No se pudo abrir la carpeta: ${String(err)}`;
-        return;
-      }
-      await saveFolder(folder);
-    }
-    folderGranted = await ensureRead(folder, true);
-    if (!folderGranted) {
-      flash = 'Sin permiso para leer la carpeta. Pulsa Actualizar y acepta el aviso del navegador.';
-      return;
-    }
-    let layout: WtfLayout;
-    try {
-      layout = await discoverWtf(folder);
-    } catch (err) {
-      flash = err instanceof WtfError ? err.message : `No se pudo leer la carpeta: ${String(err)}`;
-      return;
-    }
-    folderCharacters = allCharacters(layout).map((c) => c.character);
-    const character = pickCharacter(layout, state.character);
-    const account = pickAccount(layout, character);
-    const auctionator = account?.auctionator ?? layout.accounts.find((a) => a.auctionator)?.auctionator;
-
-    const entries: Promise<ReadFile>[] = [];
-    if (character) entries.push(readEntry(character.craftProfit, character.character));
-    else if (layout.looseCraftProfit) entries.push(readEntry(layout.looseCraftProfit));
-    if (auctionator) entries.push(readEntry(auctionator));
-    const libroFile = account?.libro ?? layout.accounts.find((a) => a.libro)?.libro;
-    if (libroFile) entries.push(readEntry(libroFile));
-
-    const extra: string[] = [];
-    if (!character && folderCharacters.length > 1) {
-      extra.push(`Hay ${folderCharacters.length} personajes con CraftProfit.lua: elige uno en Personaje y pulsa Actualizar`);
-    } else if (!character && !layout.looseCraftProfit) {
-      extra.push('No hay CraftProfit.lua en esa carpeta');
-    }
-    if (entries.length === 0) {
-      flash = extra.join(' · ');
-      return;
-    }
-    ingestAll(await Promise.all(entries), extra);
-  } catch (err) {
-    flash = `No se pudo leer la carpeta: ${err instanceof Error ? err.message : String(err)}`;
-  } finally {
-    folderBusy = false;
-    persist();
-    renderAll();
-  }
-}
-
-async function restoreFolder(): Promise<void> {
-  if (!folderSupported) return;
-  folder = await loadFolder();
-  if (folder) folderGranted = await ensureRead(folder, false).catch(() => false);
-  renderHeader();
-}
-
 // ---------------------------------------------------------------- events
 
 function numberInput(id: string, value: string): void {
@@ -1161,10 +936,6 @@ function bind(): void {
   const controls = $('#controls');
   controls.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
-    if (t.id === 'files' && t.files) {
-      void handleFiles(t.files);
-      return;
-    }
     if (t.id === 'character') state.character = t.value.trim() || DEFAULT_CHARACTER;
     else if (t.id === 'house') {
       const [region = state.region, ruleset = state.ruleset, faction = state.faction] = t.value.split('|');
@@ -1189,10 +960,6 @@ function bind(): void {
       flash = picks.size ? `Sugeridas ${picks.size} recetas${budget}` : `Nada que sugerir con estos precios${budget}`;
       persist();
       renderAll();
-    } else if (t.id === 'filesPick') {
-      $<HTMLInputElement>('#files').click();
-    } else if (t.id === 'folderRefresh' || t.id === 'folderChange') {
-      void refreshFromFolder(t.id === 'folderChange');
     } else if (t.id === 'showAll') {
       clearFilters(state);
       persist();
@@ -1215,7 +982,6 @@ function bind(): void {
     },
     true
   );
-  bindPageDrop();
 
   $('#source').addEventListener('click', (e) => {
     if ((e.target as HTMLElement).id !== 'scanClear') return;
@@ -1321,36 +1087,6 @@ function bind(): void {
   });
 }
 
-/** The whole page accepts dropped player files; an overlay shows while dragging files over it. */
-function bindPageDrop(): void {
-  const overlay = $('#dropOverlay');
-  let depth = 0;
-  const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
-  window.addEventListener('dragenter', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    depth++;
-    overlay.hidden = false;
-  });
-  window.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-  });
-  window.addEventListener('dragleave', (e) => {
-    if (!hasFiles(e)) return;
-    depth = Math.max(0, depth - 1);
-    if (depth === 0) overlay.hidden = true;
-  });
-  window.addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    depth = 0;
-    overlay.hidden = true;
-    if (e.dataTransfer?.files.length) void handleFiles(e.dataTransfer.files);
-  });
-}
-
 // ---------------------------------------------------------------- start
 
 tab = tabFromHash();
@@ -1358,7 +1094,7 @@ bind();
 bindAccount();
 setupTutorial($('#help') as HTMLDialogElement, $('#helpOpen'), safeLocalStorage());
 renderAll();
-void restoreFolder();
+void forgetLegacyFolder();
 void loadHistory().then((stored) => {
   // A file read before the stored history arrived is merged on top of it.
   libro = mergeLibro(stored, libro).libro;
