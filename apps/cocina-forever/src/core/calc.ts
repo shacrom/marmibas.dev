@@ -301,53 +301,99 @@ export const SUGGEST_DISHES = 3;
 export const DEFAULT_MIN_BATCH = 20;
 export const MIN_BATCH_HINT = 'Ningún plato llega a la tanda mínima; bájala o sube la cuota de mercado';
 
-/** Known recipes with profit > 0, a complete cost, a trusted sale price and under 3 days of stock. */
-function suggestCandidates(rows: RecipeRow[]): RecipeRow[] {
+/** Extra rules for ✨ Sugerir (all optional; without them it behaves as before). */
+export interface SuggestRules {
+  /** Skip dishes that sell fewer than this per day (market or your own pace). */
+  minSoldPerDay?: number;
+  /** Every suggested dish yields at least this many dishes; its crafts are raised to reach it. */
+  minDishes?: number;
+  /** With prices and the auction cut, profit is re-checked at the suggested crafts (market depth). */
+  ctx?: PriceContext;
+  fee?: number;
+  /** Caps a raised batch must respect (manual max per dish, one oven per hour). */
+  settings?: Pick<Settings, 'maxPerDish' | 'ovenMinutes' | 'secondsPerCraft'>;
+}
+
+/** Known recipes with a complete cost, a trusted sale price and under 3 days of stock. */
+function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeRow[] {
+  const minSold = rules.minSoldPerDay ?? 0;
+  const raise = (rules.minDishes ?? 0) > 0;
   return rows.filter(
     (r) =>
       r.known &&
       r.complete &&
       r.profit !== null &&
-      r.profit > 0 &&
+      (rules.ctx ? true : r.profit > 0) &&
       r.sell !== null &&
       !r.sell.outlier &&
       r.stockDays < 3 &&
-      r.suggested > 0
+      r.soldPerDay >= minSold &&
+      (raise || r.suggested > 0)
   );
 }
 
+/** Crafts ✨ Sugerir proposes for a row: the market limit, raised to reach `minDishes` unless a cap forbids it. */
+function plannedCrafts(r: RecipeRow, minDishes: number, s?: SuggestRules['settings']): number | null {
+  if (minDishes <= 0 || r.dishes <= 0) return r.suggested;
+  const need = Math.ceil(minDishes / r.dishes - 1e-9);
+  if (r.suggested >= need) return r.suggested;
+  // A manual cap or the oven's hour stops the dish below the minimum: not suggested.
+  if (r.cap) return null;
+  if (s && s.maxPerDish !== null && need > s.maxPerDish) return null;
+  if (s && r.oven && need > craftsPerOven(s.ovenMinutes, s.secondsPerCraft)) return null;
+  return need;
+}
+
+/** Profit per craft when making `crafts` (ingredients priced for that many), or the row's profit. */
+function profitAt(r: RecipeRow, crafts: number, rules: SuggestRules): { profit: number; perCraft: number } | null {
+  if (!rules.ctx || !r.sell) return r.profit === null ? null : { profit: r.profit, perCraft: r.cost + r.ovenCost };
+  const c = recipeCost(r.recipe.reagents, rules.ctx, crafts);
+  if (!c.complete) return null;
+  return { profit: profitPerCraft(r.dishes, r.sell.price, rules.fee ?? 0, c.cost, r.ovenCost), perCraft: c.cost + r.ovenCost };
+}
+
 /**
- * "✨ Sugerir": few dishes cooked in big batches. Among the candidates whose suggested crafts (capped
- * by the market limit) reach `minBatch`, the `limit` with the highest batch profit (profit × crafts,
- * ties to more crafts). With a gold budget (copper), each dish gets its full batch in that order; a
- * dish the money left cannot pay for at least `minBatch` crafts is skipped (the next one is tried),
- * so no dish is ever returned below the minimum batch.
+ * "✨ Sugerir": few dishes cooked in big batches. Each candidate gets its market-limited crafts,
+ * raised to `rules.minDishes` dishes when set, and must still make a profit at that quantity
+ * (with `rules.ctx`, ingredients cost the average of the listings that many crafts need).
+ * The `limit` with the highest batch profit (profit × crafts, ties to more crafts) win. With a gold
+ * budget (copper), each dish gets its full batch in that order; a dish the money left cannot pay
+ * for at least `minBatch` crafts and `minDishes` dishes is skipped (the next one is tried).
  */
 export function suggest(
   rows: RecipeRow[],
   limit = SUGGEST_DISHES,
   budget: number | null = null,
-  minBatch = DEFAULT_MIN_BATCH
+  minBatch = DEFAULT_MIN_BATCH,
+  rules: SuggestRules = {}
 ): Map<number, number> {
   const min = Math.max(1, minBatch);
-  const ranked = suggestCandidates(rows)
-    .filter((r) => r.suggested >= min)
-    .sort((a, b) => (b.profit ?? 0) * b.suggested - (a.profit ?? 0) * a.suggested || b.suggested - a.suggested);
-  if (budget === null) return new Map(ranked.slice(0, limit).map((r) => [r.product, r.suggested]));
+  const minDishes = Math.max(0, rules.minDishes ?? 0);
+  const enough = (r: RecipeRow, crafts: number) => crafts >= min && crafts * r.dishes >= minDishes - 1e-9;
+  const ranked: { r: RecipeRow; crafts: number; profit: number; perCraft: number }[] = [];
+  for (const r of suggestCandidates(rows, rules)) {
+    const crafts = plannedCrafts(r, minDishes, rules.settings);
+    if (crafts === null || !enough(r, crafts)) continue;
+    const at = profitAt(r, crafts, rules);
+    if (!at || at.profit <= 0) continue;
+    ranked.push({ r, crafts, ...at });
+  }
+  ranked.sort((a, b) => b.profit * b.crafts - a.profit * a.crafts || b.crafts - a.crafts);
+  if (budget === null) return new Map(ranked.slice(0, limit).map((x) => [x.r.product, x.crafts]));
   const out = new Map<number, number>();
   let left = budget;
-  for (const r of ranked) {
+  for (const x of ranked) {
     if (out.size >= limit) break;
-    const perCraft = r.cost + r.ovenCost;
-    const crafts = perCraft > 0 ? Math.min(r.suggested, Math.floor(left / perCraft)) : r.suggested;
-    if (crafts < min) continue;
-    out.set(r.product, crafts);
-    left -= crafts * perCraft;
+    const crafts = x.perCraft > 0 ? Math.min(x.crafts, Math.floor(left / x.perCraft)) : x.crafts;
+    if (!enough(x.r, crafts)) continue;
+    const at = crafts === x.crafts ? x : profitAt(x.r, crafts, rules);
+    if (!at || at.profit <= 0) continue;
+    out.set(x.r.product, crafts);
+    left -= crafts * at.perCraft;
   }
   return out;
 }
 
-/** True when some dish is worth cooking but none reaches the minimum batch (show MIN_BATCH_HINT). */
 export function belowMinBatch(rows: RecipeRow[], minBatch = DEFAULT_MIN_BATCH): boolean {
   const candidates = suggestCandidates(rows);
   return candidates.length > 0 && candidates.every((r) => r.suggested < Math.max(1, minBatch));
