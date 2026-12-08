@@ -16,6 +16,7 @@ import {
   stockLevel,
   suggest,
   suggestedCrafts,
+  tickedPlan,
   unitPrice,
   type PriceContext,
 } from '../src/core/calc.js';
@@ -181,5 +182,24 @@ describe('rows, suggest and shopping list', () => {
     expect(list.ovens).toMatchObject({ needed: 2, buy: 2, hours: 2 });
     expect(list.totals.spend).toBe(31000 + 6000);
     expect(list.totals.dishes).toBeCloseTo(160 * 1.4);
+  });
+
+  it('builds the shopping list only from ticked recipes', () => {
+    const plan = new Map([[100, 10], [200, 150]]);
+    const list = shoppingList(rows, tickedPlan(plan, [100]), ctx, DEFAULT_SETTINGS);
+    expect(list.dishes.map((d) => d.product)).toEqual([100]);
+    expect(list.ingredients.find((i) => i.id === 1)).toMatchObject({ need: 10, buy: 10, cost: 1000 });
+    expect(list.ovens).toMatchObject({ needed: 0, buy: 0 });
+    expect(list.totals.spend).toBe(1000);
+    expect(list.totals.dishes).toBeCloseTo(10 * 1.4);
+  });
+
+  it('an unticked plan and a ticked recipe without crafts add nothing', () => {
+    const plan = new Map([[100, 10], [200, 150]]);
+    expect(tickedPlan(plan, []).size).toBe(0);
+    expect([...tickedPlan(plan, [300, 100])]).toEqual([[100, 10]]);
+    const empty = shoppingList(rows, tickedPlan(new Map([[100, 0]]), [100]), ctx, DEFAULT_SETTINGS);
+    expect(empty.dishes).toEqual([]);
+    expect(empty.totals.spend).toBe(0);
   });
 });

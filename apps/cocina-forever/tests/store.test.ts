@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadState } from '../src/ui/store.js';
+import { DEFAULT_STATE, loadState, setTicked, tickedFor } from '../src/ui/store.js';
 
 function memoryStorage(initial: Record<string, string>) {
   const data = new Map(Object.entries(initial));
@@ -44,5 +44,31 @@ describe('loadState', () => {
     expect(loadState().sort).toEqual({ key: 'profit', dir: -1 });
     storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'name', dir: 1 } }));
     expect(loadState().sort).toEqual({ key: 'name', dir: 1 });
+  });
+});
+
+describe('shopping ticks', () => {
+  it('start unticked and are kept per character', () => {
+    const state = structuredClone(DEFAULT_STATE);
+    expect(tickedFor(state).size).toBe(0);
+    setTicked(state, [100, 200], true);
+    expect([...tickedFor(state)]).toEqual([100, 200]);
+    setTicked(state, [100], false);
+    expect([...tickedFor(state)]).toEqual([200]);
+    state.character = 'Otro';
+    expect(tickedFor(state).size).toBe(0);
+    setTicked(state, [300], true);
+    expect(state.ticks).toEqual({ [DEFAULT_STATE.character]: [200], Otro: [300] });
+  });
+
+  it('loads stored ticks and ignores malformed ones', () => {
+    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({
+      'cocina-forever:v1': JSON.stringify({ character: 'Pj', ticks: { Pj: [5, 'x', 6] } }),
+    });
+    expect([...tickedFor(loadState())]).toEqual([5, 6]);
+    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({
+      'cocina-forever:v1': JSON.stringify({ ticks: 'oops' }),
+    });
+    expect(loadState().ticks).toEqual({});
   });
 });
