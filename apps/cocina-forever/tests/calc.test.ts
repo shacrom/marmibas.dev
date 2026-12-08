@@ -210,6 +210,28 @@ describe('rows, suggest and shopping list', () => {
     expect([...suggest(rows, 3, null)]).toEqual([[100, 71], [200, 21]]);
   });
 
+  it('con mínimo de ventas al día y de platos: sube la tanda hasta los platos mínimos y descarta lo que vende poco', () => {
+    const rules = { minDishes: 100, minSoldPerDay: 200, settings: DEFAULT_SETTINGS };
+    // 100 (1000/día) y 200 (300/día, horno) suben a 72 recetas = 100,8 platos; 200 gana más por receta.
+    expect([...suggest(rows, 3, null, 1, rules)]).toEqual([[200, 72], [100, 72]]);
+    // 200 se vende 300 al día: fuera con un mínimo de 500.
+    expect([...suggest(rows, 3, null, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([[100, 72]]);
+    // Un horno da 100 recetas por hora: 150 platos (108 recetas) no caben en una hora.
+    expect([...suggest(rows, 3, null, 1, { ...rules, minDishes: 150 })]).toEqual([[100, 108]]);
+    // Un máximo manual por debajo de lo necesario la deja fuera.
+    expect([...suggest(rows, 3, null, 1, { ...rules, settings: { ...DEFAULT_SETTINGS, maxPerDish: 50 } })]).toEqual([]);
+    // Con dinero solo para 71 recetas de 100 no llega a 100 platos: no se sugiere a medias.
+    expect([...suggest(rows, 3, 7100, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([]);
+  });
+
+  it('si comprar los ingredientes de 100 platos sube tanto el coste que ya no renta, no lo sugiere', () => {
+    // El ingrediente 1 (100 c) solo tiene 10 unidades baratas; el resto a 2000 c.
+    const deep: PriceContext = { ...ctx, depth: { at: 0, items: { '1': [[100, 10], [2000, 1000]] } } };
+    const rules = { minDishes: 100, minSoldPerDay: 200, ctx: deep, fee: 0.05, settings: DEFAULT_SETTINGS };
+    const picks = suggest(rows, 3, null, 1, rules);
+    expect(picks.has(100)).toBe(false);
+  });
+
   it('leaves out dishes whose suggested crafts are below the minimum batch', () => {
     expect([...suggest(rows, 3, null, 21)]).toEqual([[100, 71], [200, 21]]);
     expect([...suggest(rows, 3, null, 22)]).toEqual([[100, 71]]);

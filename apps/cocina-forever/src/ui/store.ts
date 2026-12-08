@@ -26,6 +26,10 @@ export interface UiState {
   minBatch: number;
   /** Optional gold budget for ✨ Sugerir (gold); null = no budget. */
   budgetGold: number | null;
+  /** ✨ Sugerir: fewest dishes of each suggested dish (its crafts are raised to reach it). */
+  minDishes: number;
+  /** ✨ Sugerir: skip dishes selling fewer than this per day. */
+  minSoldPerDay: number;
   ovenMinutes: number;
   secondsPerCraft: number;
   onlyKnown: boolean;
@@ -68,6 +72,8 @@ export const DEFAULT_STATE: UiState = {
   maxPerDish: null,
   minBatch: DEFAULT_MIN_BATCH,
   budgetGold: null,
+  minDishes: 100,
+  minSoldPerDay: 200,
   ovenMinutes: 5,
   secondsPerCraft: 3,
   onlyKnown: true,
