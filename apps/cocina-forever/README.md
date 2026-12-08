@@ -172,7 +172,14 @@ on the page to use them. Without logging in the page works exactly as before (lo
 - Login (`server/auth.ts`): one user, `COCINA_USER` + `COCINA_PASSWORD_HASH` (scrypt), compared in
   constant time; signed `cf_session` cookie (httpOnly, Secure, SameSite=Lax, 30 days) keyed with
   `COCINA_SESSION_SECRET` and the password hash, so changing the password logs everyone out.
-  At most 5 failed logins per IP and 30 overall per 15 minutes (`server/ratelimit.ts`).
+  Rate limit per IP, shared by every function instance (`server/ratelimit.ts`): each attempt is
+  reserved atomically in a private Blob document (`ratelimit/login.json`, ETag compare-and-swap)
+  before the password is checked, so parallel bursts get no extra tries. The first 5 attempts are
+  free, then each attempt locks that IP for 1, 2, 4… minutes, at most 1 hour; a successful login
+  clears it and an idle IP is forgotten after a day. There is no global cap, so nobody can lock the
+  owner out from other IPs. Hashes weaker than scrypt N=2^14, r=8 are refused.
+- Lua files nested deeper than 64 tables are refused with a clear error; character names such as
+  `__proto__` are rejected.
 - `GET /api/me`, `GET /api/me/data` (ETag, 304 when unchanged), `PUT /api/me/settings` need the
   session. Umbral data is never part of these responses.
 - Page (`src/ui/account.ts`): **🔑 Entrar**; once logged in it polls `/api/me/data` every 30 s and on
@@ -193,6 +200,7 @@ on the page to use them. Without logging in the page works exactly as before (lo
 | `COCINA_USER`           | login     | Owner user name.                                               |
 | `COCINA_PASSWORD_HASH`  | login     | `node scripts/hash-password.mjs` output.                       |
 | `COCINA_SYNC_BLOB_PATH` | optional  | Blob pathname for local tests (default `sync/state.json`).     |
+| `COCINA_LIMITS_BLOB_PATH` | optional | Login limiter document (default `ratelimit/login.json`).      |
 
 ## Sincronización automática (guía para el dueño)
 
@@ -215,7 +223,8 @@ También puedes crear `COCINA_USER` y `COCINA_PASSWORD_HASH` en el panel de Verc
 ### 2. Instalar el sincronizador
 
 Necesitas Node.js 18 o superior y el token de sincronización (`COCINA_SYNC_TOKEN`; en el Mac ya
-está en `~/.cocina-forever/config.json`, cópialo de ahí, nunca lo subas a git).
+está en `~/.cocina-forever/config.json`, cópialo de ahí, nunca lo subas a git). El instalador lo
+pide sin mostrarlo en pantalla; el servidor tiene que ser `https://` (http solo para localhost).
 
 **Mac**
 

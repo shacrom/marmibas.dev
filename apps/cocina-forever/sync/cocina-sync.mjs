@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Cocina Forever sync client.
- *   node cocina-sync.mjs setup --wtf "<WoW>/_forever_/WTF" [--server URL] [--token TOKEN]
+ *   node cocina-sync.mjs setup --wtf "<WoW>/_forever_/WTF" [--server https://…]   (token: asked hidden or COCINA_SYNC_TOKEN)
  *   node cocina-sync.mjs sync [--force]   upload the changed files now
  *   node cocina-sync.mjs watch            keep uploading after every /reload or logout
  *   node cocina-sync.mjs status           what was uploaded and when
@@ -13,6 +13,7 @@ import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   accountRoot,
+  checkServer,
   configDir,
   debounce,
   DEFAULT_SERVER,
@@ -45,17 +46,30 @@ function args(argv) {
   return out;
 }
 
-function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) => rl.question(question, (a) => (rl.close(), resolve(a.trim()))));
+function ask(question, hidden = false) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+  if (hidden) {
+    // Show the question only, never what is typed (the token).
+    rl._writeToOutput = (s) => {
+      if (s.includes(question)) process.stdout.write(question);
+    };
+  }
+  return new Promise((resolve) =>
+    rl.question(question, (a) => {
+      rl.close();
+      if (hidden) process.stdout.write('\n');
+      resolve(a.trim());
+    })
+  );
 }
 
 async function setup(opts) {
   const dir = configDir();
   const current = (await readJson(join(dir, 'config.json'), null)) ?? {};
   const wtf = opts.wtf ?? current.wtf ?? (await ask('Ruta de la carpeta WTF de WoW Forever: '));
-  const server = opts.server ?? current.server ?? DEFAULT_SERVER;
-  const token = opts.token ?? process.env.COCINA_SYNC_TOKEN ?? current.token ?? (await ask('Token de sincronización: '));
+  const server = checkServer(opts.server ?? current.server ?? DEFAULT_SERVER);
+  if (opts.token) console.warn('Aviso: --token queda en el historial; mejor COCINA_SYNC_TOKEN o la pregunta oculta.');
+  const token = opts.token ?? process.env.COCINA_SYNC_TOKEN ?? current.token ?? (await ask('Token de sincronización (no se muestra): ', true));
   const files = await discoverFiles(wtf);
   if (files.length === 0) throw new Error(`No encuentro Auctionator.lua, LibroDeSubasta.lua ni CraftProfit.lua en ${wtf}`);
   await writeJson(join(dir, 'config.json'), { wtf, server, token });

@@ -46,8 +46,12 @@ const ESCAPES: Record<string, string> = {
   '\n': '\n',
 };
 
+/** Deepest table nesting accepted; addon files use well under 10 levels. */
+export const MAX_TABLE_DEPTH = 64;
+
 class Parser {
   pos = 0;
+  depth = 0;
   constructor(private readonly src: string) {}
 
   done(): boolean {
@@ -182,6 +186,7 @@ class Parser {
 
   table(): LuaTable {
     this.expect('{');
+    if (++this.depth > MAX_TABLE_DEPTH) this.fail(`Tablas anidadas demasiado profundas (máx. ${MAX_TABLE_DEPTH})`);
     const entries: [string | number, LuaValue][] = [];
     let nextIndex = 1;
     for (;;) {
@@ -214,6 +219,7 @@ class Parser {
       if (sep === ',' || sep === ';') this.pos++;
       else if (sep !== '}') this.fail('Se esperaba "," o "}"');
     }
+    this.depth--;
     return toJs(entries);
   }
 

@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -7,7 +9,7 @@ import * as lib from '../sync/lib.mjs';
 
 // The client is plain JavaScript (no build step on the gaming PCs).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const { buildBodies, changedFiles, debounce, discoverFiles, isSyncedPath, syncOnce } = lib as any;
+const { buildBodies, changedFiles, checkServer, debounce, discoverFiles, isSyncedPath, loadConfig, syncOnce } = lib as any;
 
 let root: string;
 
@@ -160,5 +162,51 @@ describe('debounce', () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(fn).toHaveBeenCalledTimes(2);
     expect(max).toBe(1);
+  });
+});
+
+describe('server URL', () => {
+  it('accepts https and http only for localhost', () => {
+    expect(checkServer('https://wow.marmibas.dev/')).toBe('https://wow.marmibas.dev');
+    expect(checkServer('http://localhost:5181')).toBe('http://localhost:5181');
+    expect(checkServer('http://127.0.0.1:3000')).toBe('http://127.0.0.1:3000');
+    expect(() => checkServer('http://wow.marmibas.dev')).toThrow(/https/);
+    expect(() => checkServer('ftp://x')).toThrow(/https/);
+    expect(() => checkServer('nope')).toThrow(/no válido/);
+  });
+
+  it('a config with a plain-http server is refused before any upload', async () => {
+    const dir = join(root, 'cfg');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ wtf: root, server: 'http://wow.marmibas.dev', token: 't' }));
+    await expect(loadConfig(dir)).rejects.toThrow(/https/);
+  });
+});
+
+describe('setup', () => {
+  it('asks for the token without echoing it and stores it in the config', () => {
+    const home = join(root, 'home');
+    const cli = fileURLToPath(new URL('../sync/cocina-sync.mjs', import.meta.url));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, COCINA_SYNC_TOKEN: '' };
+    delete (env as Record<string, string | undefined>).COCINA_SYNC_TOKEN;
+    const out = spawnSync(process.execPath, [cli, 'setup', '--wtf', root], { input: 'token-secreto-123\n', env, encoding: 'utf8' });
+    expect(out.status).toBe(0);
+    expect(out.stdout + out.stderr).not.toContain('token-secreto-123');
+    expect(out.stdout).toContain('no se muestra');
+    const config = JSON.parse(readFileSync(join(home, '.cocina-forever', 'config.json'), 'utf8'));
+    expect(config.token).toBe('token-secreto-123');
+    expect(config.server).toBe('https://wow.marmibas.dev');
+  });
+
+  it('refuses a plain-http server', () => {
+    const home = join(root, 'home2');
+    const cli = fileURLToPath(new URL('../sync/cocina-sync.mjs', import.meta.url));
+    const out = spawnSync(process.execPath, [cli, 'setup', '--wtf', root, '--server', 'http://wow.marmibas.dev'], {
+      input: 't\n',
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      encoding: 'utf8',
+    });
+    expect(out.status).toBe(1);
+    expect(out.stdout + out.stderr).toMatch(/https/);
   });
 });

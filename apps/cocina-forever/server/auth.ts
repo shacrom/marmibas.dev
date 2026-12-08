@@ -41,6 +41,8 @@ export interface ScryptParams {
 }
 
 export const DEFAULT_SCRYPT: ScryptParams = { N: 2 ** 15, r: 8, p: 1 };
+/** Weaker hashes are refused (login reports «no configurado»). */
+export const MIN_SCRYPT = { N: 2 ** 14, r: 8 };
 
 function derive(password: string, salt: Buffer, params: ScryptParams, length: number): Buffer {
   return scryptSync(password.normalize('NFKC'), salt, length, { ...params, maxmem: 256 * params.N * params.r + 1024 * 1024 });
@@ -58,6 +60,7 @@ function parseHash(stored: string): { params: ScryptParams; salt: Buffer; hash: 
   const [N, r, p] = parts.slice(1, 4).map(Number) as [number, number, number];
   const valid = (n: number, max: number) => Number.isInteger(n) && n > 0 && n <= max;
   if (!valid(N, 2 ** 20) || (N & (N - 1)) !== 0 || !valid(r, 32) || !valid(p, 16)) return null;
+  if (N < MIN_SCRYPT.N || r < MIN_SCRYPT.r) return null;
   const salt = Buffer.from(parts[4] ?? '', 'base64url');
   const hash = Buffer.from(parts[5] ?? '', 'base64url');
   if (salt.length < 16 || hash.length < 16) return null;

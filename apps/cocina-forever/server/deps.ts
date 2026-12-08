@@ -1,13 +1,14 @@
 /** Production dependencies of the private API routes. */
 import { authEnv } from './auth.js';
-import { cacheCounters } from './ratelimit.js';
+import { emptyLimits } from './ratelimit.js';
 import { defaultDeps, type Deps } from './routes.js';
-import { stateStore } from './store.js';
+import { blobDoc, stateStore } from './store.js';
 import { getRecipes } from './umbral.js';
 
 let deps: Deps | null = null;
+const limits = blobDoc(process.env.COCINA_LIMITS_BLOB_PATH || 'ratelimit/login.json', emptyLimits);
 
 export function apiDeps(): Deps {
-  deps ??= defaultDeps({ env: () => authEnv(), store: stateStore, counters: cacheCounters, recipes: () => getRecipes() });
+  deps ??= defaultDeps({ env: () => authEnv(), store: stateStore, limits: () => limits, recipes: () => getRecipes() });
   return deps;
 }

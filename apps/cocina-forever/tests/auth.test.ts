@@ -13,9 +13,18 @@ import {
   verifyPassword,
   type AuthEnv,
 } from '../server/auth.js';
-import { loginBlocked, MAX_PER_IP, recordFailure, recordSuccess, type CounterStore } from '../server/ratelimit.js';
+import {
+  clearAttempts,
+  emptyLimits,
+  FREE_ATTEMPTS,
+  lockSeconds,
+  MAX_LOCK_SECONDS,
+  reserveAttempt,
+  type LimitStore,
+} from '../server/ratelimit.js';
+import { memoryDoc, StoreConflict } from '../server/store.js';
 
-const FAST = { N: 1024, r: 8, p: 1 };
+const FAST = { N: 2 ** 14, r: 8, p: 1 };
 const SALT = Buffer.alloc(16, 7);
 const NOW = 1_800_000_000;
 const env: AuthEnv = {
@@ -38,6 +47,14 @@ describe('password', () => {
     expect(checkLogin('otro', 'correcto-caballo-bateria', env)).toBe('bad');
     expect(checkLogin('Dueño', 'x', { ...env, passwordHash: undefined })).toBe('unconfigured');
     expect(checkLogin('Dueño', 'x', { ...env, sessionSecret: 'short' })).toBe('unconfigured');
+  });
+
+  it('refuses weak scrypt parameters even when the password matches', () => {
+    const weak = hashPassword('correcto-caballo-bateria', SALT, { N: 1024, r: 8, p: 1 });
+    expect(verifyPassword('correcto-caballo-bateria', weak)).toBe(false);
+    expect(checkLogin('Dueño', 'correcto-caballo-bateria', { ...env, passwordHash: weak })).toBe('unconfigured');
+    const lowR = hashPassword('correcto-caballo-bateria', SALT, { N: 2 ** 14, r: 1, p: 1 });
+    expect(verifyPassword('correcto-caballo-bateria', lowR)).toBe(false);
   });
 
   it('the hash script produces a hash the server accepts', () => {
@@ -98,27 +115,56 @@ describe('session', () => {
 });
 
 describe('login rate limit', () => {
-  function memoryCounters(): CounterStore {
-    const m = new Map<string, { count: number; reset: number }>();
-    return { get: async (k) => m.get(k) ?? null, set: async (k, v) => void m.set(k, v) };
+  /** Shared store whose read/write interleave like separate function instances. */
+  function sharedStore(): LimitStore {
+    const inner = memoryDoc(emptyLimits);
+    return {
+      read: async () => {
+        await new Promise((r) => setTimeout(r, Math.random() * 3));
+        return inner.read();
+      },
+      write: async (s, e) => {
+        await new Promise((r) => setTimeout(r, Math.random() * 3));
+        return inner.write(s, e);
+      },
+    };
   }
 
-  it('blocks an IP after 5 failures for the window, other IPs keep going', async () => {
-    const store = memoryCounters();
-    for (let i = 0; i < MAX_PER_IP; i++) {
-      expect(await loginBlocked(store, '1.1.1.1', NOW)).toBe(0);
-      await recordFailure(store, '1.1.1.1', NOW);
-    }
-    expect(await loginBlocked(store, '1.1.1.1', NOW)).toBeGreaterThan(0);
-    expect(await loginBlocked(store, '2.2.2.2', NOW)).toBe(0);
-    expect(await loginBlocked(store, '1.1.1.1', NOW + 15 * 60 + 1)).toBe(0);
+  it('first 5 attempts are free, then 1, 2, 4… minutes, never more than an hour', () => {
+    expect([1, 4].map(lockSeconds)).toEqual([0, 0]);
+    expect([5, 6, 7].map(lockSeconds)).toEqual([60, 120, 240]);
+    expect(lockSeconds(50)).toBe(MAX_LOCK_SECONDS);
   });
 
-  it('a success clears the IP counter', async () => {
-    const store = memoryCounters();
-    await recordFailure(store, '1.1.1.1', NOW);
-    await recordSuccess(store, '1.1.1.1', NOW);
-    for (let i = 0; i < MAX_PER_IP - 1; i++) await recordFailure(store, '1.1.1.1', NOW + 2);
-    expect(await loginBlocked(store, '1.1.1.1', NOW + 2)).toBe(0);
+  it('locks an IP after its free attempts, other IPs keep going, the lock expires', async () => {
+    const store = memoryDoc(emptyLimits);
+    for (let i = 0; i < FREE_ATTEMPTS; i++) expect(await reserveAttempt(store, '1.1.1.1', NOW)).toBe(0);
+    expect(await reserveAttempt(store, '1.1.1.1', NOW)).toBe(60);
+    expect(await reserveAttempt(store, '2.2.2.2', NOW)).toBe(0);
+    expect(await reserveAttempt(store, '1.1.1.1', NOW + 61)).toBe(0);
+    expect(await reserveAttempt(store, '1.1.1.1', NOW + 62)).toBe(119);
+  });
+
+  it('a burst of parallel attempts gets no more than the free ones (atomic reservation)', async () => {
+    const store = sharedStore();
+    const results = await Promise.all(
+      Array.from({ length: 12 }, () => reserveAttempt(store, '1.1.1.1', NOW).catch((e) => (e instanceof StoreConflict ? -1 : -2)))
+    );
+    expect(results.filter((r) => r === 0)).toHaveLength(FREE_ATTEMPTS);
+    expect(results.includes(-2)).toBe(false);
+  });
+
+  it('there is no global cap: many locked IPs never block another IP (the owner)', async () => {
+    const store = memoryDoc(emptyLimits);
+    for (let ip = 0; ip < 40; ip++) for (let i = 0; i < 8; i++) await reserveAttempt(store, `10.0.0.${ip}`, NOW);
+    expect(await reserveAttempt(store, '9.9.9.9', NOW)).toBe(0);
+  });
+
+  it('a success clears the IP, and an IP is forgotten after a day', async () => {
+    const store = memoryDoc(emptyLimits);
+    for (let i = 0; i < 4; i++) await reserveAttempt(store, '1.1.1.1', NOW);
+    await clearAttempts(store, '1.1.1.1', NOW);
+    for (let i = 0; i < FREE_ATTEMPTS; i++) expect(await reserveAttempt(store, '1.1.1.1', NOW)).toBe(0);
+    expect(await reserveAttempt(store, '1.1.1.1', NOW + 2 * 86400)).toBe(0);
   });
 });

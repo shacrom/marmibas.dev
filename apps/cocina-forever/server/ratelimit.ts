@@ -1,52 +1,86 @@
 /**
- * Login rate limit: at most 5 failed attempts per IP and 30 overall per 15 minutes. Counters
- * live in the shared Runtime Cache (memory when it is unavailable), see server/cache.ts.
+ * Login rate limit, shared by every function instance: one private Blob document whose writes are
+ * compare-and-swap (ETag), so each attempt is reserved atomically before the password is checked.
+ *
+ * Per IP only (no global cap, which would let anyone lock the owner out): the first 5 attempts
+ * are free, then every attempt locks that IP for 1, 2, 4… minutes, at most 1 hour. A successful
+ * login clears the IP; an IP with no attempt for a day is forgotten.
  */
-import { cacheGet, cacheSet } from './cache.js';
+import { updateDoc, type DocStore } from './store.js';
 
-export const WINDOW_SECONDS = 15 * 60;
-export const MAX_PER_IP = 5;
-export const MAX_GLOBAL = 30;
+export const FREE_ATTEMPTS = 5;
+export const BASE_LOCK_SECONDS = 60;
+export const MAX_LOCK_SECONDS = 3600;
+export const FORGET_SECONDS = 24 * 3600;
+export const MAX_TRACKED_IPS = 2000;
 
-interface Counter {
-  count: number;
-  reset: number;
+interface IpEntry {
+  /** Attempts not followed by a successful login. */
+  attempts: number;
+  /** Locked until (unix seconds). */
+  until: number;
+  last: number;
 }
 
-export interface CounterStore {
-  get(key: string): Promise<Counter | null>;
-  set(key: string, value: Counter, ttlSeconds: number): Promise<void>;
+export interface LoginLimits {
+  version: 1;
+  ips: Record<string, IpEntry>;
 }
 
-export const cacheCounters: CounterStore = {
-  get: (key) => cacheGet<Counter>(key),
-  set: (key, value, ttl) => cacheSet(key, value, ttl),
-};
+export type LimitStore = DocStore<LoginLimits>;
 
-const keys = (ip: string) => [`login:ip:${ip}`, 'login:all'];
-
-async function current(store: CounterStore, key: string, now: number): Promise<Counter> {
-  const c = await store.get(key);
-  return c && c.reset > now ? c : { count: 0, reset: now + WINDOW_SECONDS };
+export function emptyLimits(): LoginLimits {
+  return { version: 1, ips: {} };
 }
 
-/** Seconds to wait before trying again, or 0 when a login attempt is allowed. */
-export async function loginBlocked(store: CounterStore, ip: string, now: number): Promise<number> {
-  const [ipKey, allKey] = keys(ip) as [string, string];
-  const [byIp, all] = await Promise.all([current(store, ipKey, now), current(store, allKey, now)]);
-  if (byIp.count >= MAX_PER_IP) return byIp.reset - now;
-  if (all.count >= MAX_GLOBAL) return all.reset - now;
-  return 0;
+/** Lock after the n-th attempt: none for the first 5, then 1, 2, 4… minutes, at most 1 hour. */
+export function lockSeconds(attempts: number): number {
+  if (attempts < FREE_ATTEMPTS) return 0;
+  return Math.min(MAX_LOCK_SECONDS, BASE_LOCK_SECONDS * 2 ** Math.min(attempts - FREE_ATTEMPTS, 16));
 }
 
-export async function recordFailure(store: CounterStore, ip: string, now: number): Promise<void> {
-  for (const key of keys(ip)) {
-    const c = await current(store, key, now);
-    await store.set(key, { count: c.count + 1, reset: c.reset }, Math.max(1, c.reset - now));
-  }
+function prune(limits: LoginLimits, now: number): void {
+  const ips = Object.create(null) as Record<string, IpEntry>;
+  const kept = Object.entries(limits.ips ?? {})
+    .filter(([, e]) => e.until > now || now - e.last < FORGET_SECONDS)
+    .sort((a, b) => b[1].last - a[1].last)
+    .slice(0, MAX_TRACKED_IPS);
+  for (const [ip, e] of kept) ips[ip] = e;
+  limits.ips = ips;
 }
 
-export async function recordSuccess(store: CounterStore, ip: string, now: number): Promise<void> {
-  const [ipKey] = keys(ip) as [string];
-  await store.set(ipKey, { count: 0, reset: now }, 1);
+/**
+ * Reserves one login attempt for `ip`. Returns 0 when the attempt may go ahead, else the seconds
+ * to wait. Concurrent requests serialize on the document, so a burst gets no extra attempts.
+ */
+export async function reserveAttempt(store: LimitStore, ip: string, now: number): Promise<number> {
+  const { result } = await updateDoc(
+    store,
+    (limits) => {
+      prune(limits, now);
+      const entry = limits.ips[ip] ?? { attempts: 0, until: 0, last: 0 };
+      if (entry.until > now) return entry.until - now;
+      entry.attempts++;
+      entry.last = now;
+      entry.until = now + lockSeconds(entry.attempts);
+      limits.ips[ip] = entry;
+      return 0;
+    },
+    10,
+    20
+  );
+  return result;
+}
+
+/** A successful login: the IP starts again from zero. */
+export async function clearAttempts(store: LimitStore, ip: string, now: number): Promise<void> {
+  await updateDoc(
+    store,
+    (limits) => {
+      prune(limits, now);
+      delete limits.ips[ip];
+    },
+    10,
+    20
+  );
 }
