@@ -682,3 +682,34 @@ button.link {
   color: var(--muted);
   font-size: 12.5px;
 }
+
+/* ------------------------------------------------------------ price source (Auctionator scan) */
+.src {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 8px;
+  font-size: 10px;
+  line-height: 15px;
+  vertical-align: middle;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.src-scan {
+  color: var(--pos);
+  border-color: #2b6a3c;
+}
+
+.scan-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+
+.scan-line select {
+  max-width: 100%;
+  font-size: 12px;
+}

@@ -16,6 +16,7 @@ import {
 } from './core/calc.js';
 import { formatMoney } from './core/money.js';
 import { parseBagBrother, parseCraftProfit } from './core/savedvars.js';
+import { binaryString, mergeScanPrices, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
 import { estimateVendorPrices } from './core/vendor.js';
 import {
@@ -32,9 +33,12 @@ import {
   DEFAULT_CHARACTER,
   knownFor,
   loadCachedData,
+  loadScan,
   loadState,
   saveCachedData,
+  saveScan,
   saveState,
+  type StoredScan,
   type SortKey,
   type UiState,
 } from './ui/store.js';
@@ -57,7 +61,9 @@ let folderGranted = false;
 let folderBusy = false;
 /** Characters with a CraftProfit.lua in the folder, for the character selector. */
 let folderCharacters: string[] = [];
-let auctionatorFound = false;
+let scan: StoredScan | null = loadScan();
+/** Item id -> where its auction price came from, refreshed by priceContext(). */
+let priceSources: Record<string, PriceSource> = {};
 /** File name -> last-modified time of the last read. */
 const readTimes = new Map<string, number>();
 
@@ -102,7 +108,9 @@ function settings(): Settings {
 
 function priceContext(): PriceContext {
   const vendor = { ...estimateVendorPrices(STATIC_DATA.items), ...state.vendorOverrides };
-  const ctx: PriceContext = { prices: data?.prices ?? {}, vendor };
+  const merged = mergeScanPrices(data?.prices ?? {}, activeScan().items, data?.updated ?? 0);
+  priceSources = merged.sources;
+  const ctx: PriceContext = { prices: merged.prices, vendor };
   // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.
   const craftCost: Record<string, number> = {};
   for (const r of data?.recipes ?? []) {
@@ -111,6 +119,33 @@ function priceContext(): PriceContext {
   }
   ctx.craftCost = craftCost;
   return ctx;
+}
+
+/** The scan realm matching the chosen house, its candidates and its prices. */
+function activeScan(): { key: string | null; candidates: string[]; items: StoredScan['realms'][number]['items'] | null } {
+  if (!scan) return { key: null, candidates: [], items: null };
+  const { key, candidates } = pickRealm(scan.realms.map((r) => r.key), state.faction, scan.chosen);
+  return { key, candidates, items: scan.realms.find((r) => r.key === key)?.items ?? null };
+}
+
+/** Small "escaneo"/"Umbral" marker for an auction price, only while a scan is loaded. */
+function sourceTag(id: number, outlier = false): string {
+  if (!scan) return '';
+  const src = outlier ? 'umbral' : (priceSources[id] ?? 'umbral');
+  return src === 'scan'
+    ? '<span class="src src-scan" title="Precio de tu escaneo de Auctionator">escaneo</span>'
+    : '<span class="src src-umbral" title="Precio de Umbral Market">Umbral</span>';
+}
+
+/** Item ids worth keeping from Auctionator.lua: every cooking product, reagent and the oven. */
+function cookingIds(): Set<number> {
+  const ids = new Set<number>(Object.keys(STATIC_DATA.items).map(Number));
+  ids.add(OVEN_ITEM_ID);
+  for (const r of data?.recipes ?? []) {
+    ids.add(r.product);
+    for (const [id] of r.reagents) ids.add(id);
+  }
+  return ids;
 }
 
 function haveCounts(): Record<number, number> {
@@ -246,14 +281,14 @@ function renderHeader(): void {
       ${renderFolder()}
       <label class="drop" id="drop">
         <input id="files" type="file" accept=".lua,text/plain" multiple hidden>
-        <span>📂 Arrastra aquí <b>CraftProfit.lua</b> y/o <b>BagBrother.lua</b> (o pulsa para elegir)</span>
+        <span>📂 Arrastra aquí <b>CraftProfit.lua</b>, <b>BagBrother.lua</b> y/o <b>Auctionator.lua</b> (o pulsa para elegir)</span>
         <small>Se leen en tu navegador; no se suben a ningún sitio.</small>
       </label>
       <div class="file-status">
         <span>${fromFile ? '✔' : 'ℹ'} Recetas: ${knownCount} ${fromFile ? 'de CraftProfit.lua' : '(lista inicial; carga CraftProfit.lua para actualizarla)'}</span>
         <span>${bagsOwner ? `✔ Bolsas y banco de ${esc(bagsOwner.owner)}` : state.bags.length ? 'ℹ Elige un personaje de BagBrother para restar lo que llevas' : 'ℹ Sin BagBrother.lua: no se resta lo que ya tienes'}</span>
         ${readTimes.size ? `<span>🕒 Leído: ${[...readTimes].map(([n, t]) => `${esc(n)} ${esc(fileTime(t))}`).join(' · ')}</span>` : ''}
-        ${auctionatorFound ? '<span>ℹ Auctionator.lua encontrado (lectura de precios pendiente)</span>' : ''}
+        ${scan ? `<span>✔ Escaneo de Auctionator del ${esc(fileTime(scan.fileTime * 1000))}</span>` : ''}
         ${flash ? `<span class="flash">${esc(flash)}</span>` : ''}
       </div>
     </div>`;
@@ -299,8 +334,23 @@ function renderSource(): void {
   el.innerHTML = `
     <span>Precios: volcado de Blizzard de las <b>${timeUtc(data.updated)}</b> · ${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction} (casa ${data.house})</span>
     <span>Fuente: Umbral Market (leído ${timeLocal(data.scanned)}, en caché ${timeLocal(data.fetchedAt)})</span>
+    ${renderScanSource()}
     ${loadError ? `<span class="err">⚠ ${esc(loadError)} — mostrando los últimos datos</span>` : ''}
     ${credit}`;
+}
+
+function renderScanSource(): string {
+  if (!scan || !data) return '';
+  const { key, candidates } = activeScan();
+  const picker =
+    candidates.length > 1
+      ? `<select id="scanRealm" aria-label="Reino del escaneo">${key ? '' : '<option value="">Elige reino…</option>'}${candidates
+          .map((c) => `<option value="${esc(c)}" ${c === key ? 'selected' : ''}>${esc(c)}</option>`)
+          .join('')}</select>`
+      : '';
+  const none = candidates.length === 0 ? ' <span class="err">sin precios legibles</span>' : '';
+  return `<span class="scan-line">Tu escaneo <b>${esc(fileTime(scan.fileTime * 1000))}</b> · Umbral <b>${timeLocal(data.updated)}</b>${none} ${picker}
+      <button id="scanClear" class="link" type="button">Quitar escaneo</button></span>`;
 }
 
 // ---------------------------------------------------------------- render: table
@@ -385,7 +435,7 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num ${profitCls}">${r.profit === null ? '—' : formatMoney(r.profit)}</td>
-        <td class="num">${formatMoney(r.sell?.price)}</td>
+        <td class="num">${formatMoney(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
         <td class="num">${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}</td>
         <td class="num"><span class="stock ${level}">${r.listed > 0 ? days(r.stockDays) + ' d' : 'nada'}</span></td>
       </tr>`;
@@ -436,7 +486,7 @@ function renderShopping(): void {
         ${icon(i.id, 'lg')}
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
-          <div class="ing-buy">${done ? '✔ Ya lo tienes' : `Comprar <b>${num(i.buy)}</b>`} <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
+          <div class="ing-buy">${done ? '✔ Ya lo tienes' : `Comprar <b>${num(i.buy)}</b>`} <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
           <div class="muted">${formatMoney(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button> · Tienes ${num(i.have)} de ${num(i.need)}</div>
         </div>
         <div class="ing-cost">${done ? '' : formatMoney(i.cost)}</div>
@@ -444,7 +494,7 @@ function renderShopping(): void {
     })
     .join('');
   const ovenIng = list.ovens.needed
-    ? `<div class="card ing ${list.ovens.buy === 0 ? 'done' : ''}">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">${list.ovens.buy ? `Comprar <b>${list.ovens.buy}</b>` : '✔ Ya lo tienes'} <span class="where-tag w-ah">Subasta</span></div><div class="muted">${formatMoney(list.ovens.unit)}/u · Tienes ${list.ovens.have} de ${list.ovens.needed}</div></div><div class="ing-cost">${list.ovens.buy ? formatMoney((list.ovens.unit ?? 0) * list.ovens.buy) : ''}</div></div>`
+    ? `<div class="card ing ${list.ovens.buy === 0 ? 'done' : ''}">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">${list.ovens.buy ? `Comprar <b>${list.ovens.buy}</b>` : '✔ Ya lo tienes'} <span class="where-tag w-ah">Subasta</span>${list.ovens.unit !== null ? sourceTag(OVEN_ITEM_ID) : ''}</div><div class="muted">${formatMoney(list.ovens.unit)}/u · Tienes ${list.ovens.have} de ${list.ovens.needed}</div></div><div class="ing-cost">${list.ovens.buy ? formatMoney((list.ovens.unit ?? 0) * list.ovens.buy) : ''}</div></div>`
     : '';
 
   const t = list.totals;
@@ -496,6 +546,7 @@ interface ReadFile {
 /** Applies one player file to the state, exactly like a dropped file. Returns a status message. */
 function ingest(file: ReadFile): string {
   const { name, text } = file;
+  if (text.includes('AUCTIONATOR_PRICE_DATABASE')) return ingestAuctionator(file);
   if (text.includes('CraftProfitCharDB')) {
     const recipes = parseCraftProfit(text);
     const cooking = new Set([
@@ -517,6 +568,19 @@ function ingest(file: ReadFile): string {
     return `BagBrother: ${chars.length} personajes, ${state.bags.length - chars.length} hermandades`;
   }
   return `${name}: no parece CraftProfit.lua ni BagBrother.lua`;
+}
+
+/** Auctionator.lua: keeps the cooking prices of every readable realm/faction. */
+function ingestAuctionator(file: ReadFile): string {
+  const ids = cookingIds();
+  const parsed = parseAuctionator(file.text, { fileTime: Math.floor(file.lastModified / 1000), keep: (id) => ids.has(id) });
+  scan = { fileTime: parsed.fileTime, realms: parsed.realms, unreadable: parsed.unreadable, chosen: scan?.chosen ?? null };
+  saveScan(scan);
+  const { key, candidates } = activeScan();
+  const realm = parsed.realms.find((r) => r.key === key);
+  if (realm) return `Auctionator: ${Object.keys(realm.items).length} precios de cocina (${realm.key})`;
+  if (candidates.length > 1) return 'Auctionator: elige el reino del escaneo arriba a la derecha';
+  return 'Auctionator: no hay precios legibles en el archivo';
 }
 
 function ingestAll(files: ReadFile[], extra: string[] = []): void {
@@ -542,16 +606,23 @@ async function handleFiles(files: FileList | File[]): Promise<void> {
       const fromPath = /([^\\/]+)[\\/]SavedVariables/i.exec((file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '');
       character = fromPath?.[1];
     }
-    read.push({ name: file.name, text: await file.text(), lastModified: file.lastModified, character });
+    const text = isAuctionator(file.name) ? binaryString(new Uint8Array(await file.arrayBuffer())) : await file.text();
+    read.push({ name: file.name, text, lastModified: file.lastModified, character });
   }
   ingestAll(read);
 }
 
 // ---------------------------------------------------------------- WoW folder
 
+/** Auctionator.lua may hold CBOR bytes: it is read as a binary string, one char per byte. */
+function isAuctionator(name: string): boolean {
+  return /^auctionator\.lua$/i.test(name);
+}
+
 async function readEntry(entry: FileEntry, character?: string): Promise<ReadFile> {
   const f = await entry.getFile();
-  return { name: entry.name, text: await f.text(), lastModified: f.lastModified, character };
+  const text = isAuctionator(entry.name) && f.arrayBuffer ? binaryString(new Uint8Array(await f.arrayBuffer())) : await f.text();
+  return { name: entry.name, text, lastModified: f.lastModified, character };
 }
 
 /** "🔄 Actualizar": picks the folder the first time, then re-reads the player files. */
@@ -583,12 +654,13 @@ async function refreshFromFolder(change = false): Promise<void> {
     folderCharacters = allCharacters(layout).map((c) => c.character);
     const character = pickCharacter(layout, state.character);
     const account = pickAccount(layout, character);
-    auctionatorFound = Boolean(account?.auctionator ?? layout.accounts.some((a) => a.auctionator));
+    const auctionator = account?.auctionator ?? layout.accounts.find((a) => a.auctionator)?.auctionator;
 
     const entries: Promise<ReadFile>[] = [];
     if (character) entries.push(readEntry(character.craftProfit, character.character));
     else if (layout.looseCraftProfit) entries.push(readEntry(layout.looseCraftProfit));
     if (account?.bagBrother) entries.push(readEntry(account.bagBrother));
+    if (auctionator) entries.push(readEntry(auctionator));
 
     const extra: string[] = [];
     if (!character && folderCharacters.length > 1) {
@@ -682,6 +754,21 @@ function bind(): void {
     e.preventDefault();
     drop().classList.remove('over');
     if (e.dataTransfer?.files.length) void handleFiles(e.dataTransfer.files);
+  });
+
+  $('#source').addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).id !== 'scanClear') return;
+    scan = null;
+    saveScan(null);
+    flash = 'Escaneo quitado: solo precios de Umbral';
+    renderAll();
+  });
+  $('#source').addEventListener('change', (e) => {
+    const t = e.target as HTMLSelectElement;
+    if (t.id !== 'scanRealm' || !scan) return;
+    scan.chosen = t.value || null;
+    saveScan(scan);
+    renderAll();
   });
 
   $('#recipes').addEventListener('click', (e) => {

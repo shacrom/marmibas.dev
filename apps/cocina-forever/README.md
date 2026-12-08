@@ -34,8 +34,56 @@ In Chrome and Edge (desktop) the owner can grant read access to the WoW `WTF` fo
 re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua` and
 `WTF/Account/<account>/SavedVariables/BagBrother.lua` after a `/reload`. The install folder,
 `WTF/Account`, an account folder or a `SavedVariables` folder are accepted too. With several
-characters, the one in the character selector is read. `Auctionator.lua` is only detected for
-now (price reading pending). Firefox, Safari and mobile keep drag-and-drop only.
+characters, the one in the character selector is read. Firefox, Safari and mobile keep
+drag-and-drop only.
+
+## Auctionator scan prices
+
+Flow: AH → Auctionator scan → `/reload` → **🔄 Actualizar** (or drop `Auctionator.lua`). The page
+reads `WTF/Account/<account>/SavedVariables/Auctionator.lua` in the browser (never uploaded) and
+keeps only the cooking item ids in `localStorage` (`cocina-forever:scan`).
+
+- Realm: Auctionator keys its prices by `"<Realm> <Alliance|Horde>"`. The key of the chosen
+  house's faction is used; when several match (or for the neutral Blackwater house, which
+  Auctionator does not tell apart) a small selector appears and the choice is remembered.
+- Per item, the scan's latest minimum buyout replaces Umbral's `minp` only when the scan is
+  newer than the Umbral dump in use (`updated`). Quantity listed, sales per day and TSM average
+  stay Umbral's, so the outlier filter applies unchanged. Items Umbral lacks get the quantity
+  Auctionator saw that day.
+- Scan time: the file's `lastModified` (the `/reload`). Per item: the fork's `s` timestamp if
+  present; else the file time when the item's latest history day is the file's day; else the
+  end of that older day.
+- The header shows `Tu escaneo HH:MM · Umbral HH:MM` and **Quitar escaneo**; prices in the table
+  and shopping list carry a small `escaneo` / `Umbral` marker while a scan is loaded.
+
+### Assumed file format (pending validation with a real file)
+
+Taken from Auctionator's source as forked for WoW Forever:
+[fiote/AuctionatorForever@f230af8](https://github.com/fiote/AuctionatorForever/tree/f230af8a9de5e8383fd83cbfb129067ae9a508fe)
+(`Source/Variables/Main.lua`, `Source/Database/Mixin.lua`, `Source_LegacyAH/Variables/Main.lua`,
+`Source/Utilities/DBKeyFromLink.lua`). The upstream repository is no longer public on GitHub.
+
+```lua
+AUCTIONATOR_PRICE_DATABASE = {
+  ["__dbversion"] = 8,
+  ["Soulseeker Alliance"] = {        -- GetRealmName() .. " " .. UnitFactionGroup("player")
+    ["2680"] = {                     -- plain item id; gear "g:…"/"gr:…" and pets "p:…" are skipped
+      ["m"] = 150,                   -- latest minimum buyout, copper
+      ["s"] = 1796760000,            -- fork only: unix time of that price
+      ["h"] = { ["2533"] = 180 },    -- highest low price per day
+      ["l"] = { ["2533"] = 150 },    -- lowest low price per day (only when different)
+      ["a"] = { ["2533"] = 35 },     -- most units seen per day
+    },
+    ["version"] = 2,
+  },
+  ["Soulseeker Horde"] = "<CBOR>",   -- realms not in use are serialized with CBOR
+}
+```
+
+Day keys are `floor((time() - SCAN_DAY_0) / 86400)` with `SCAN_DAY_0` = local 2020-01-01 00:00.
+On clients with `C_EncodingUtil` even the current realm is written as CBOR at logout, so the file
+is read as bytes and CBOR strings are decoded (`src/core/scan.ts`). Unknown: whether the WoW
+Forever client has `C_EncodingUtil`, and how its SavedVariables writer escapes binary bytes.
 
 ## Tutorial
 
@@ -53,7 +101,7 @@ first visit; closing it stores `cocina-forever:tutorial-seen` in `localStorage`.
 ```sh
 npm install
 npm run dev        # Vite + local /api handlers against the live Umbral API
-npm test           # Lua reader, parsers, WTF folder discovery, calculations, Auctionator export, refresh logic
+npm test           # Lua reader, parsers, Auctionator scan, WTF discovery, calculations, export, refresh
 npm run typecheck
 npm run build
 ```
