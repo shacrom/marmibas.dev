@@ -8,6 +8,8 @@ import {
   shoppingList,
   suggest,
   SUGGEST_DISHES,
+  WORTH_BATCHES,
+  worthAt,
   tickedPlan,
   tickedProfit,
   totalProfit,
@@ -314,6 +316,7 @@ function renderHeader(): void {
       ${filtersActive(state) ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
       <span class="ctl-buttons recipe-only">
         <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
+        <span class="worth" role="group" aria-label="Rentables a">Rentables a ${WORTH_BATCHES.map((n) => `<button class="btn worth-btn" type="button" data-worth="${n}" title="Pone ${n} en «Hacer» de cada plato que sigue dejando beneficio haciendo ${n} recetas (ingredientes al precio medio de lo que hay que comprar) y que se vende al menos ${num(state.minSoldPerDay)} al día">${n}</button>`).join('')}</span>
         <button id="clear" class="btn" type="button">Vaciar</button>
       </span>
     </div>
@@ -1161,7 +1164,20 @@ function bind(): void {
   });
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.id === 'suggest') {
+    if (t.dataset.worth) {
+      const n = Number(t.dataset.worth);
+      const picks = worthAt(rowsCache, n, {
+        minSoldPerDay: state.minSoldPerDay,
+        ctx: priceContext(),
+        fee: settings().fee,
+      });
+      state.plan = Object.fromEntries(picks);
+      flash = picks.size
+        ? `${picks.size} platos dejan beneficio haciendo ${num(n)} recetas`
+        : `Ningún plato que sepas se vende ${num(state.minSoldPerDay)} o más al día y deja beneficio haciendo ${num(n)} recetas`;
+      persist();
+      renderAll();
+    } else if (t.id === 'suggest') {
       const picks = suggestPlan();
       state.plan = Object.fromEntries(picks);
       const budget = state.budgetGold === null ? '' : ` (máx. ${num(state.budgetGold, 2)} oro)`;

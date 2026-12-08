@@ -15,6 +15,7 @@ import {
   stockDays,
   stockLevel,
   belowMinBatch,
+  worthAt,
   suggest,
   suggestedCrafts,
   tickedPlan,
@@ -230,6 +231,18 @@ describe('rows, suggest and shopping list', () => {
     const rules = { minCrafts: 100, minSoldPerDay: 200, ctx: deep, fee: 0.05, settings: DEFAULT_SETTINGS };
     const picks = suggest(rows, 3, null, 1, rules);
     expect(picks.has(100)).toBe(false);
+  });
+
+  it('«Rentables a N»: todos los platos que siguen dejando beneficio a N recetas, sin límite de platos', () => {
+    // 100 y 200 rentan; 300 pierde; 400 tiene demasiadas existencias; 500 no tiene coste completo.
+    expect([...worthAt(rows, 200, { minSoldPerDay: 0 })].sort()).toEqual([[100, 200], [200, 200]]);
+    // 200 se vende 300 al día: fuera con un mínimo de 500.
+    expect([...worthAt(rows, 400, { minSoldPerDay: 500 })]).toEqual([[100, 400]]);
+    // Con pocas unidades baratas del ingrediente, a 800 recetas el precio medio se come el beneficio.
+    const deep: PriceContext = { ...ctx, depth: { at: 0, items: { '1': [[100, 300], [3000, 5000]] } } };
+    const rules = { minSoldPerDay: 0, ctx: deep, fee: 0.05 };
+    expect(worthAt(rows, 200, rules).has(100)).toBe(true);
+    expect(worthAt(rows, 800, rules).has(100)).toBe(false);
   });
 
   it('leaves out dishes whose suggested crafts are below the minimum batch', () => {
