@@ -14,6 +14,8 @@ import {
   tickedProfit,
   totalProfit,
   fillPlan,
+  costPerDish,
+  breakEvenPrice,
   type PriceContext,
   type RecipeRow,
   type Settings,
@@ -426,6 +428,10 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
       return r.profit ?? -Infinity;
     case 'total':
       return totalProfit(r.profit, state.plan[r.product] ?? 0) ?? -Infinity;
+    case 'cost':
+      return costPerDish(r) ?? -Infinity;
+    case 'breakeven':
+      return breakEvenPrice(r, settings().fee) ?? -Infinity;
     case 'price':
       return r.sell?.price ?? -Infinity;
     case 'spd':
@@ -445,12 +451,20 @@ const COLUMNS: [SortKey, string, string][] = [
   ['oven', 'Dónde', 'center'],
   ['profit', 'Beneficio/receta', 'num'],
   ['total', 'Ganancia total', 'num'],
-  ['price', 'Precio', 'num'],
+  ['cost', 'Coste/plato', 'num'],
+  ['breakeven', 'Vender desde', 'num'],
+  ['price', 'Precio venta', 'num'],
   ['spd', 'Ventas/día', 'num'],
 ];
 
 function moneyClass(c: number | null): string {
   return c === null || c === 0 ? '' : c > 0 ? 'pos' : 'neg';
+}
+
+/** «Vender desde» in red when the current price is already below it (selling now loses money). */
+function breakEvenCls(r: RecipeRow): string {
+  const min = breakEvenPrice(r, settings().fee);
+  return min !== null && r.sell && r.sell.price < min ? 'neg' : '';
 }
 
 function totalCell(total: number | null): string {
@@ -460,7 +474,7 @@ function totalCell(total: number | null): string {
 /** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
 function tickedTotalFoot(): string {
   const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
-  return `<tfoot><tr class="ticked-total"><td colspan="7" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td><td colspan="2"></td></tr></tfoot>`;
+  return `<tfoot><tr class="ticked-total"><td colspan="7" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td><td colspan="4"></td></tr></tfoot>`;
 }
 
 /** Refreshes one row's «Ganancia total» and the ticked sum without re-rendering the table (keeps focus). */
@@ -522,6 +536,8 @@ function renderTable(): void {
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
+        <td class="num muted" title="Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento">${moneyHtml(costPerDish(r))}</td>
+        <td class="num ${breakEvenCls(r)}" title="Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
       </tr>`;
@@ -529,7 +545,7 @@ function renderTable(): void {
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="10" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
+    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="12" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
   syncTickAll();
 }
