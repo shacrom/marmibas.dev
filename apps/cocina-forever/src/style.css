@@ -24,6 +24,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -712,4 +716,273 @@ button.link {
 .scan-line select {
   max-width: 100%;
   font-size: 12px;
+}
+
+/* ------------------------------------------------------------ tabs, stats and charts */
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 16px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+}
+
+.tabs a {
+  padding: 7px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  background: var(--bg-2);
+}
+
+.tabs a.active {
+  color: var(--gold);
+  border-color: var(--border);
+  background: var(--panel);
+}
+
+/* Outside Recetas only the file loader stays visible. */
+body:not([data-tab='recetas']) .controls .ctl-group:not(.files) {
+  display: none;
+}
+
+.stats {
+  margin: 0 16px 16px;
+  padding: 14px;
+}
+
+.stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+}
+
+.stats-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stats-bar select {
+  background: var(--bg-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 6px;
+}
+
+.stats-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.btn-danger {
+  border-color: var(--red);
+  color: #ffd8d4;
+  background: #3a1410;
+}
+
+.stats .totals {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.total-profit {
+  border-color: var(--gold-soft) !important;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.stats-table td.name {
+  white-space: nowrap;
+}
+
+.small {
+  font-size: 11.5px;
+}
+
+.chart-empty {
+  color: var(--muted);
+  padding: 14px 4px;
+  margin: 0;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: 12px;
+}
+
+.chart-card {
+  background: #120f0a;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.chart-card h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--gold-soft);
+  font-weight: 600;
+}
+
+.hbars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.hbars li {
+  display: grid;
+  grid-template-columns: minmax(70px, 34%) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.hbar-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hbar-track {
+  position: relative;
+  height: 16px;
+}
+
+.hbar {
+  position: absolute;
+  top: 2px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--pos);
+}
+
+.hbar.neg {
+  background: var(--neg);
+}
+
+.hbar.cmp {
+  top: 11px;
+  height: 4px;
+  background: var(--muted);
+}
+
+.hbar.main:has(+ .hbar.cmp) {
+  height: 8px;
+}
+
+.hbar-zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border);
+}
+
+.hbar-value {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.hbar-value small {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.chart-legend.series {
+  margin: 6px 0 0;
+}
+
+.key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.key-main {
+  background: var(--pos);
+}
+
+.key-cmp {
+  background: var(--muted);
+}
+
+.chart-svg {
+  width: 100%;
+  height: auto;
+  max-height: 320px;
+  display: block;
+}
+
+.chart-svg text {
+  fill: var(--muted);
+  font-size: 10px;
+}
+
+.chart-svg .axis {
+  stroke: var(--border);
+}
+
+.chart-svg circle.pos {
+  fill: rgba(63, 209, 107, 0.45);
+  stroke: var(--pos);
+}
+
+.chart-svg circle.neg {
+  fill: rgba(255, 90, 78, 0.45);
+  stroke: var(--neg);
+}
+
+@media (max-width: 640px) {
+  .stats {
+    margin: 0 8px 12px;
+    padding: 10px;
+  }
+
+  .stats .totals {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stats-actions {
+    margin-left: 0;
+  }
 }

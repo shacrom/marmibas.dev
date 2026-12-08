@@ -83,3 +83,16 @@ export async function forgetFolder(): Promise<void> {
     // Ignore.
   }
 }
+
+/** Reads any value kept in the app's IndexedDB store (shared with the folder handle). */
+export function idbGet<T>(key: string): Promise<T | undefined> {
+  return tx<T | undefined>('readonly', (s) => s.get(key));
+}
+
+export async function idbPut(key: string, value: unknown): Promise<void> {
+  await tx('readwrite', (s) => s.put(value, key));
+}
+
+export async function idbDelete(key: string): Promise<void> {
+  await tx('readwrite', (s) => s.delete(key));
+}

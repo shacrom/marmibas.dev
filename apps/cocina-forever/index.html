@@ -38,11 +38,18 @@
         <p class="help-foot">🔒 Tus archivos no salen de tu navegador.</p>
       </div>
     </dialog>
+    <nav class="tabs" id="tabs" aria-label="Secciones">
+      <a href="#" data-tab="recetas">🍲 Recetas</a>
+      <a href="#estadisticas" data-tab="estadisticas">📊 Estadísticas</a>
+      <a href="#graficos" data-tab="graficos">📈 Gráficos</a>
+    </nav>
     <section id="controls" class="controls" aria-label="Ajustes"></section>
-    <main class="layout">
+    <main class="layout" id="tab-recetas">
       <section id="recipes" class="panel recipes" aria-label="Recetas"></section>
       <aside id="shopping" class="panel shopping" aria-label="Lista de la compra"></aside>
     </main>
+    <main id="tab-estadisticas" class="panel stats" aria-label="Estadísticas" hidden></main>
+    <main id="tab-graficos" class="panel stats" aria-label="Gráficos" hidden></main>
     <footer class="foot">
       Tus archivos se procesan en tu navegador y no salen de él. Precios:
       <a href="https://umbralmarket.com/forever" target="_blank" rel="noopener">Data by Umbral Market</a>

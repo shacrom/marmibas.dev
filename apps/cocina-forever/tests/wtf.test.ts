@@ -33,7 +33,11 @@ function dir(name: string, tree: Tree): DirEntry {
 }
 
 const ACCOUNT_1: Tree = {
-  SavedVariables: { 'BagBrother.lua': 'BrotherBags = {}', 'Auctionator.lua': 'AUCTIONATOR_SAVEDVARS = {}' },
+  SavedVariables: {
+    'BagBrother.lua': 'BrotherBags = {}',
+    'Auctionator.lua': 'AUCTIONATOR_SAVEDVARS = {}',
+    'LibroDeSubasta.lua': 'LibroDeSubastaDB = {}',
+  },
   Blackrock: {
     Thrall: { SavedVariables: { 'CraftProfit.lua': 'CraftProfitCharDB = {}' } },
     Jaina: { SavedVariables: { 'Other.lua': 'x' } },
@@ -58,7 +62,9 @@ describe('discoverWtf', () => {
     ]);
     expect(layout.accounts[0]?.bagBrother?.name).toBe('BagBrother.lua');
     expect(layout.accounts[0]?.auctionator?.name).toBe('Auctionator.lua');
+    expect(layout.accounts[0]?.libro?.name).toBe('LibroDeSubasta.lua');
     expect(layout.accounts[1]?.auctionator).toBeUndefined();
+    expect(layout.accounts[1]?.libro).toBeUndefined();
   });
 
   it('accepts the WoW install folder that contains WTF', async () => {
@@ -86,7 +92,14 @@ describe('discoverWtf', () => {
     expect(layout.root).toBe('savedvariables');
     expect(layout.accounts[0]?.bagBrother?.name).toBe('BagBrother.lua');
     expect(layout.accounts[0]?.auctionator?.name).toBe('Auctionator.lua');
+    expect(layout.accounts[0]?.libro?.name).toBe('LibroDeSubasta.lua');
     expect(layout.looseCraftProfit).toBeUndefined();
+  });
+
+  it('accepts a SavedVariables folder holding only LibroDeSubasta.lua', async () => {
+    const layout = await discoverWtf(dir('Saved', { 'librodesubasta.lua': 'LibroDeSubastaDB = {}' }));
+    expect(layout.root).toBe('savedvariables');
+    expect(pickAccount(layout, null)?.libro).toBeDefined();
   });
 
   it('accepts a character SavedVariables folder', async () => {

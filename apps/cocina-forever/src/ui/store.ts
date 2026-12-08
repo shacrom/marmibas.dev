@@ -9,6 +9,8 @@ export interface KnownEntry {
   max: number;
 }
 
+export type StatsRange = '7' | '30' | 'all';
+
 export type SortKey = 'name' | 'known' | 'oven' | 'profit' | 'price' | 'spd' | 'days' | 'make';
 
 export interface UiState {
@@ -32,6 +34,10 @@ export interface UiState {
   /** User-set vendor buy prices (copper). */
   vendorOverrides: Record<string, number>;
   sort: { key: SortKey; dir: 1 | -1 };
+  /** «📊 Estadísticas» filters: character ('' = all), period and unbought materials. */
+  statsPj: string;
+  statsRange: StatsRange;
+  statsMaterials: 'zero' | 'market';
 }
 
 /**
@@ -62,6 +68,9 @@ export const DEFAULT_STATE: UiState = {
   plan: {},
   vendorOverrides: {},
   sort: { key: 'profit', dir: -1 },
+  statsPj: '',
+  statsRange: 'all',
+  statsMaterials: 'zero',
 };
 
 const KEY = 'cocina-forever:v1';
