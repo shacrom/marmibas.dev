@@ -399,6 +399,25 @@ export function belowMinBatch(rows: RecipeRow[], minBatch = DEFAULT_MIN_BATCH): 
   return candidates.length > 0 && candidates.every((r) => r.suggested < Math.max(1, minBatch));
 }
 
+/** Batch sizes of the «Rentables a» buttons, in crafts. */
+export const WORTH_BATCHES = [200, 400, 600, 800];
+
+/**
+ * «Rentables a N»: every candidate of ✨ Sugerir (known, trusted price, selling at least
+ * `rules.minSoldPerDay` a day, under 3 days of stock) that still makes a profit when cooking
+ * `crafts` recipes, with each ingredient at the average of the listings those crafts need.
+ * Each gets `crafts` in «Hacer»; there is no limit on the number of dishes.
+ */
+export function worthAt(rows: RecipeRow[], crafts: number, rules: SuggestRules = {}): Map<number, number> {
+  const n = Math.max(1, Math.floor(crafts));
+  const out = new Map<number, number>();
+  for (const r of suggestCandidates(rows, { ...rules, minCrafts: n })) {
+    const at = profitAt(r, n, rules);
+    if (at && at.profit > 0) out.set(r.product, n);
+  }
+  return out;
+}
+
 export interface ShoppingIngredient {
   id: number;
   need: number;

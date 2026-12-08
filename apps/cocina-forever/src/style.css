@@ -424,6 +424,19 @@ input.make {
   color: var(--warn);
 }
 
+.worth {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.worth-btn {
+  padding: 4px 10px;
+  min-width: 0;
+}
+
 input.make-all {
   display: block;
   margin: 4px 0 0 auto;
