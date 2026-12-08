@@ -172,6 +172,10 @@ on the page to use them. Without logging in the page works exactly as before (lo
 - Storage: one private JSON document in Vercel Blob (`sync/state.json`, store
   `cocina-forever-sync`), written with ETag optimistic concurrency (`server/store.ts`). One owner
   and a few uploads a day do not need a database.
+- Request timeouts (`server/timeout.ts`): every outbound request of the cron path is aborted
+  after a fixed time (Umbral `/houses` and `/recipes` 20 s, `/items` 60 s; Blizzard token 20 s,
+  auctions 60 s), so a hung upstream fails fast and is logged (or the cached copy is served) and
+  the next cron retries, instead of holding `/api/refresh` until the 300 s function limit.
 - Price history (`server/history.ts`): one private Blob document per UTC day
   (`history/YYYY-MM-DD.json`, `{ version: 1, day, readings: [...] }`). `/api/refresh` appends one
   `umbral` reading per warm house when a new dump appears (`house`, `updated`, and per cooking item

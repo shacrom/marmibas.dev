@@ -8,6 +8,7 @@
  * - Requests are conditional (If-Modified-Since), so an unchanged snapshot costs a 304.
  */
 import type { Listing, TimeLeft } from '../src/core/sales.js';
+import { TIMEOUTS, withTimeout } from './timeout.js';
 
 export const BLIZZARD_API = 'https://eu.api.blizzard.com';
 export const BLIZZARD_TOKEN_URL = 'https://oauth.battle.net/token';
@@ -39,13 +40,16 @@ export async function accessToken(env: BlizzardEnv, fetcher: Fetcher = fetch): P
   const key = env.clientId;
   if (token && token.key === key && token.expires > Date.now() + 60_000) return token.value;
   const basic = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString('base64');
-  const res = await fetcher(BLIZZARD_TOKEN_URL, {
-    method: 'POST',
-    headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=client_credentials',
+  const body = await withTimeout('Blizzard token', TIMEOUTS.blizzardToken, async (signal) => {
+    const res = await fetcher(BLIZZARD_TOKEN_URL, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials',
+      signal,
+    });
+    if (!res.ok) throw new Error(`Blizzard token -> HTTP ${res.status}`);
+    return (await res.json()) as { access_token?: string; expires_in?: number };
   });
-  if (!res.ok) throw new Error(`Blizzard token -> HTTP ${res.status}`);
-  const body = (await res.json()) as { access_token?: string; expires_in?: number };
   if (!body.access_token) throw new Error('Blizzard token -> no access_token');
   token = { value: body.access_token, expires: Date.now() + (body.expires_in ?? 3600) * 1000, key };
   return token.value;
@@ -89,12 +93,15 @@ async function getPart(
 ): Promise<PartResult> {
   const headers: Record<string, string> = { Authorization: `Bearer ${bearer}`, Accept: 'application/json' };
   if (since) headers['If-Modified-Since'] = since;
-  const res = await fetcher(url, { headers });
+  const got = await withTimeout('Blizzard auctions', TIMEOUTS.blizzardAuctions, async (signal) => {
+    const res = await fetcher(url, { headers, signal });
+    return { res, text: res.ok ? await res.text() : '' };
+  });
+  const { res, text } = got;
   if (res.status === 304) return { status: 304, modified: since, listings: [], total: 0, bytes: 0 };
   // A house without stackables may answer 404 for commodities: an empty part.
   if (res.status === 404) return { status: 200, modified: res.headers.get('last-modified'), listings: [], total: 0, bytes: 0 };
   if (!res.ok) throw new Error(`Blizzard auctions -> HTTP ${res.status}`);
-  const text = await res.text();
   const raw = JSON.parse(text) as { auctions?: unknown[] };
   return {
     status: 200,
