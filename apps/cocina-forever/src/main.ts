@@ -18,6 +18,15 @@ import { formatMoney } from './core/money.js';
 import { parseBagBrother, parseCraftProfit } from './core/savedvars.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
 import { estimateVendorPrices } from './core/vendor.js';
+import {
+  allCharacters,
+  discoverWtf,
+  pickAccount,
+  pickCharacter,
+  WtfError,
+  type FileEntry,
+  type WtfLayout,
+} from './core/wtf.js';
 import { STATIC_DATA } from './data/static-data.js';
 import {
   DEFAULT_CHARACTER,
@@ -29,6 +38,7 @@ import {
   type SortKey,
   type UiState,
 } from './ui/store.js';
+import { ensureRead, folderAccessSupported, loadFolder, pickFolder, saveFolder, type FolderHandle } from './ui/folder.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const ICON_URL = 'https://wow.zamimg.com/images/wow/icons/large/';
@@ -38,6 +48,17 @@ const state: UiState = loadState();
 let data: DataPayload | null = loadCachedData<DataPayload>();
 let loadError = '';
 let flash = '';
+
+// WoW folder access (File System Access API).
+const folderSupported = folderAccessSupported();
+let folder: FolderHandle | null = null;
+let folderGranted = false;
+let folderBusy = false;
+/** Characters with a CraftProfit.lua in the folder, for the character selector. */
+let folderCharacters: string[] = [];
+let auctionatorFound = false;
+/** File name -> last-modified time of the last read. */
+const readTimes = new Map<string, number>();
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -179,7 +200,7 @@ async function fetchData(): Promise<void> {
 
 function renderHeader(): void {
   const owners = state.bags.filter((b) => !b.isGuild).map((b) => b.owner);
-  const characters = [...new Set([state.character, ...Object.keys(state.known), ...owners])].filter(Boolean);
+  const characters = [...new Set([state.character, ...folderCharacters, ...Object.keys(state.known), ...owners])].filter(Boolean);
   const sets = (data?.sets ?? []).filter((s) => !s.empty && s.ruleset);
   const rulesetOptions = sets.length
     ? sets.map((s) => `<option value="${esc(s.ruleset ?? '')}" ${s.ruleset === state.ruleset ? 'selected' : ''}>${esc(s.label)}</option>`).join('')
@@ -221,6 +242,7 @@ function renderHeader(): void {
       <button id="clear" class="btn" type="button">Vaciar</button>
     </div>
     <div class="ctl-group files">
+      ${renderFolder()}
       <label class="drop" id="drop">
         <input id="files" type="file" accept=".lua,text/plain" multiple hidden>
         <span>📂 Arrastra aquí <b>CraftProfit.lua</b> y/o <b>BagBrother.lua</b> (o pulsa para elegir)</span>
@@ -229,9 +251,40 @@ function renderHeader(): void {
       <div class="file-status">
         <span>${fromFile ? '✔' : 'ℹ'} Recetas: ${knownCount} ${fromFile ? 'de CraftProfit.lua' : '(lista inicial; carga CraftProfit.lua para actualizarla)'}</span>
         <span>${bagsOwner ? `✔ Bolsas y banco de ${esc(bagsOwner.owner)}` : state.bags.length ? 'ℹ Elige un personaje de BagBrother para restar lo que llevas' : 'ℹ Sin BagBrother.lua: no se resta lo que ya tienes'}</span>
+        ${readTimes.size ? `<span>🕒 Leído: ${[...readTimes].map(([n, t]) => `${esc(n)} ${esc(fileTime(t))}`).join(' · ')}</span>` : ''}
+        ${auctionatorFound ? '<span>ℹ Auctionator.lua encontrado (lectura de precios pendiente)</span>' : ''}
         ${flash ? `<span class="flash">${esc(flash)}</span>` : ''}
       </div>
     </div>`;
+}
+
+function fileTime(ms: number): string {
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString()
+    ? time
+    : `${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })} ${time}`;
+}
+
+function renderFolder(): string {
+  if (!folderSupported) {
+    return `<div class="folder folder-off">
+      <button class="btn" type="button" disabled>📁 Carpeta de WoW</button>
+      <small>Tu navegador no permite abrir carpetas (solo Chrome y Edge de escritorio). Arrastra los archivos aquí al lado.</small>
+    </div>`;
+  }
+  const status = !folder
+    ? 'Elige una vez tu carpeta <b>WTF</b> de WoW; luego basta con pulsar Actualizar tras un /reload.'
+    : folderGranted
+      ? `Carpeta: <b>${esc(folder.name)}</b>`
+      : `Carpeta: <b>${esc(folder.name)}</b> · pulsa Actualizar para volver a dar permiso`;
+  return `<div class="folder">
+    <div class="folder-buttons">
+      <button id="folderRefresh" class="btn btn-gold" type="button" ${folderBusy ? 'disabled' : ''}>🔄 Actualizar</button>
+      ${folder ? '<button id="folderChange" class="btn" type="button">Cambiar carpeta</button>' : ''}
+    </div>
+    <small>${status}</small>
+  </div>`;
 }
 
 function renderSource(): void {
@@ -431,42 +484,137 @@ function renderAll(): void {
 
 // ---------------------------------------------------------------- files
 
-async function handleFiles(files: FileList | File[]): Promise<void> {
+interface ReadFile {
+  name: string;
+  text: string;
+  lastModified: number;
+  /** Character the file belongs to, when its folder says so. */
+  character?: string;
+}
+
+/** Applies one player file to the state, exactly like a dropped file. Returns a status message. */
+function ingest(file: ReadFile): string {
+  const { name, text } = file;
+  if (text.includes('CraftProfitCharDB')) {
+    const recipes = parseCraftProfit(text);
+    const cooking = new Set([
+      ...(data?.recipes ?? []).map((r) => r.product),
+      ...Object.keys(STATIC_DATA.sources).map(Number),
+    ]);
+    const known = recipes.filter((r) => cooking.has(r.product));
+    if (file.character) state.character = file.character;
+    state.known[state.character] = known.map((r) => ({ product: r.product, min: r.min, max: r.max }));
+    return `CraftProfit: ${known.length} recetas de cocina para ${state.character}`;
+  }
+  if (text.includes('BrotherBags')) {
+    state.bags = parseBagBrother(text);
+    const chars = state.bags.filter((b) => !b.isGuild);
+    if (!chars.some((c) => c.owner === state.character) && chars[0]) {
+      const knownChar = Object.keys(state.known).find((k) => chars.some((c) => c.owner === k));
+      state.character = knownChar ?? chars[0].owner;
+    }
+    return `BagBrother: ${chars.length} personajes, ${state.bags.length - chars.length} hermandades`;
+  }
+  return `${name}: no parece CraftProfit.lua ni BagBrother.lua`;
+}
+
+function ingestAll(files: ReadFile[], extra: string[] = []): void {
   const messages: string[] = [];
-  for (const file of Array.from(files)) {
+  for (const file of files) {
     try {
-      const text = await file.text();
-      if (text.includes('CraftProfitCharDB')) {
-        const recipes = parseCraftProfit(text);
-        const cooking = new Set([
-          ...(data?.recipes ?? []).map((r) => r.product),
-          ...Object.keys(STATIC_DATA.sources).map(Number),
-        ]);
-        const known = recipes.filter((r) => cooking.has(r.product));
-        if (state.character === DEFAULT_CHARACTER) {
-          const fromPath = /([^\\/]+)[\\/]SavedVariables/i.exec((file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '');
-          if (fromPath?.[1]) state.character = fromPath[1];
-        }
-        state.known[state.character] = known.map((r) => ({ product: r.product, min: r.min, max: r.max }));
-        messages.push(`CraftProfit: ${known.length} recetas de cocina para ${state.character}`);
-      } else if (text.includes('BrotherBags')) {
-        state.bags = parseBagBrother(text);
-        const chars = state.bags.filter((b) => !b.isGuild);
-        if (!chars.some((c) => c.owner === state.character) && chars[0]) {
-          const knownChar = Object.keys(state.known).find((k) => chars.some((c) => c.owner === k));
-          state.character = knownChar ?? chars[0].owner;
-        }
-        messages.push(`BagBrother: ${chars.length} personajes, ${state.bags.length - chars.length} hermandades`);
-      } else {
-        messages.push(`${file.name}: no parece CraftProfit.lua ni BagBrother.lua`);
-      }
+      messages.push(ingest(file));
+      readTimes.set(file.name, file.lastModified);
     } catch (err) {
       messages.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  flash = messages.join(' · ');
+  flash = [...messages, ...extra].join(' · ');
   persist();
   renderAll();
+}
+
+async function handleFiles(files: FileList | File[]): Promise<void> {
+  const read: ReadFile[] = [];
+  for (const file of Array.from(files)) {
+    let character: string | undefined;
+    if (state.character === DEFAULT_CHARACTER) {
+      const fromPath = /([^\\/]+)[\\/]SavedVariables/i.exec((file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '');
+      character = fromPath?.[1];
+    }
+    read.push({ name: file.name, text: await file.text(), lastModified: file.lastModified, character });
+  }
+  ingestAll(read);
+}
+
+// ---------------------------------------------------------------- WoW folder
+
+async function readEntry(entry: FileEntry, character?: string): Promise<ReadFile> {
+  const f = await entry.getFile();
+  return { name: entry.name, text: await f.text(), lastModified: f.lastModified, character };
+}
+
+/** "🔄 Actualizar": picks the folder the first time, then re-reads the player files. */
+async function refreshFromFolder(change = false): Promise<void> {
+  if (folderBusy) return;
+  folderBusy = true;
+  try {
+    if (!folder || change) {
+      try {
+        folder = await pickFolder();
+      } catch (err) {
+        if ((err as DOMException)?.name !== 'AbortError') flash = `No se pudo abrir la carpeta: ${String(err)}`;
+        return;
+      }
+      await saveFolder(folder);
+    }
+    folderGranted = await ensureRead(folder, true);
+    if (!folderGranted) {
+      flash = 'Sin permiso para leer la carpeta. Pulsa Actualizar y acepta el aviso del navegador.';
+      return;
+    }
+    let layout: WtfLayout;
+    try {
+      layout = await discoverWtf(folder);
+    } catch (err) {
+      flash = err instanceof WtfError ? err.message : `No se pudo leer la carpeta: ${String(err)}`;
+      return;
+    }
+    folderCharacters = allCharacters(layout).map((c) => c.character);
+    const character = pickCharacter(layout, state.character);
+    const account = pickAccount(layout, character);
+    auctionatorFound = Boolean(account?.auctionator ?? layout.accounts.some((a) => a.auctionator));
+
+    const entries: Promise<ReadFile>[] = [];
+    if (character) entries.push(readEntry(character.craftProfit, character.character));
+    else if (layout.looseCraftProfit) entries.push(readEntry(layout.looseCraftProfit));
+    if (account?.bagBrother) entries.push(readEntry(account.bagBrother));
+
+    const extra: string[] = [];
+    if (!character && folderCharacters.length > 1) {
+      extra.push(`Hay ${folderCharacters.length} personajes con CraftProfit.lua: elige uno en Personaje y pulsa Actualizar`);
+    } else if (!character && !layout.looseCraftProfit) {
+      extra.push('No hay CraftProfit.lua en esa carpeta');
+    }
+    if (!account?.bagBrother) extra.push('No hay BagBrother.lua en esa carpeta');
+    if (entries.length === 0) {
+      flash = extra.join(' · ');
+      return;
+    }
+    ingestAll(await Promise.all(entries), extra);
+  } catch (err) {
+    flash = `No se pudo leer la carpeta: ${err instanceof Error ? err.message : String(err)}`;
+  } finally {
+    folderBusy = false;
+    persist();
+    renderAll();
+  }
+}
+
+async function restoreFolder(): Promise<void> {
+  if (!folderSupported) return;
+  folder = await loadFolder();
+  if (folder) folderGranted = await ensureRead(folder, false).catch(() => false);
+  renderHeader();
 }
 
 // ---------------------------------------------------------------- events
@@ -512,6 +660,8 @@ function bind(): void {
       flash = picks.size ? `Sugeridas ${picks.size} recetas` : 'Nada que sugerir con estos precios';
       persist();
       renderAll();
+    } else if (t.id === 'folderRefresh' || t.id === 'folderChange') {
+      void refreshFromFolder(t.id === 'folderChange');
     } else if (t.id === 'clear') {
       state.plan = {};
       flash = '';
@@ -588,5 +738,6 @@ function bind(): void {
 
 bind();
 renderAll();
+void restoreFolder();
 void fetchData();
 setInterval(() => void fetchData(), REFRESH_MS);
