@@ -134,3 +134,13 @@ describe('ids and backups', () => {
     expect(() => importLibroBackup('{"x":1}')).toThrow(LibroError);
   });
 });
+
+describe('sale time', () => {
+  it('reads tventa when the addon recorded it', () => {
+    const libro = parseLibro(
+      'LibroDeSubastaDB = { ["ventas"] = { { ["pj"]="A", ["id"]=7, ["cant"]=1, ["bruto"]=10, ["comision"]=1, ["tventa"]=100, ["t"]=3700 }, { ["pj"]="A", ["id"]=7, ["cant"]=1, ["bruto"]=10, ["comision"]=1, ["t"]=50 } } }'
+    );
+    expect(libro.ventas[0]?.tventa).toBe(100);
+    expect(libro.ventas[1]).not.toHaveProperty('tventa');
+  });
+});

@@ -1,6 +1,7 @@
 /**
  * Profit, oven, stock and shopping-list math. Pure functions, all prices in copper per unit.
  */
+import { dishLimit, type DishLimit, type SalesPace } from './limit.js';
 import type { ItemPrice, Recipe } from './types.js';
 
 export const OVEN_ITEM_ID = 279982;
@@ -12,8 +13,8 @@ export interface Settings {
   fee: number;
   /** Share of the daily sales we aim to cover, fraction (0.10 = 10 %). */
   share: number;
-  /** Maximum crafts suggested per dish. */
-  maxPerDish: number;
+  /** Optional manual cap on crafts per dish; null = no cap. */
+  maxPerDish: number | null;
   /** How long a placed Iron Oven lasts, minutes. */
   ovenMinutes: number;
   /** Seconds per craft at the oven. */
@@ -24,7 +25,7 @@ export const DEFAULT_SETTINGS: Settings = {
   talent: 40,
   fee: 0.05,
   share: 0.1,
-  maxPerDish: 200,
+  maxPerDish: null,
   ovenMinutes: 5,
   secondsPerCraft: 3,
 };
@@ -152,17 +153,35 @@ export function profitPerCraft(
   return dishes * sellPrice * (1 - fee) - cost - ovenCost;
 }
 
-/** Crafts worth making: our share of daily sales in dishes, capped; oven dishes to one oven. */
+/** Crafts worth making: the dish limit in recipes, the optional manual cap, one oven for oven dishes. */
 export function suggestedCrafts(
-  soldPerDay: number,
+  limitDishes: number,
   dishes: number,
-  s: Pick<Settings, 'share' | 'maxPerDish' | 'ovenMinutes' | 'secondsPerCraft'>,
+  s: Pick<Settings, 'maxPerDish' | 'ovenMinutes' | 'secondsPerCraft'>,
   needsOven: boolean
 ): number {
-  if (dishes <= 0) return 0;
-  let n = Math.min(s.maxPerDish, Math.floor((soldPerDay * s.share) / dishes));
-  if (needsOven) n = Math.min(n, craftsPerOven(s.ovenMinutes, s.secondsPerCraft));
-  return Math.max(0, n);
+  return craftsWithCap(limitDishes, dishes, s, needsOven).crafts;
+}
+
+function craftsWithCap(
+  limitDishes: number,
+  dishes: number,
+  s: Pick<Settings, 'maxPerDish' | 'ovenMinutes' | 'secondsPerCraft'>,
+  needsOven: boolean
+): { crafts: number; cap: 'manual' | 'oven' | null } {
+  if (dishes <= 0) return { crafts: 0, cap: null };
+  let n = Math.floor(limitDishes / dishes);
+  let cap: 'manual' | 'oven' | null = null;
+  if (s.maxPerDish !== null && s.maxPerDish < n) {
+    n = s.maxPerDish;
+    cap = 'manual';
+  }
+  const perOven = craftsPerOven(s.ovenMinutes, s.secondsPerCraft);
+  if (needsOven && perOven < n) {
+    n = perOven;
+    cap = 'oven';
+  }
+  return { crafts: Math.max(0, n), cap };
 }
 
 export interface RecipeRow {
@@ -180,6 +199,9 @@ export interface RecipeRow {
   listed: number;
   stockDays: number;
   suggested: number;
+  /** Where the suggestion comes from (market or your sales) and what capped it. */
+  limit: DishLimit;
+  cap: 'manual' | 'oven' | null;
 }
 
 export interface BuildRowsInput {
@@ -188,9 +210,11 @@ export interface BuildRowsInput {
   ovenRecipes: Set<number>;
   ctx: PriceContext;
   settings: Settings;
+  /** Your sales pace per product (Libro de Subasta), for the real limit. */
+  paces?: Map<number, SalesPace>;
 }
 
-export function buildRows({ recipes, known, ovenRecipes, ctx, settings }: BuildRowsInput): RecipeRow[] {
+export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces }: BuildRowsInput): RecipeRow[] {
   const oven = ahPrice(ctx.prices[OVEN_ITEM_ID]);
   const ovenShare = oven ? ovenCostPerCraft(oven.price, settings.ovenMinutes, settings.secondsPerCraft) : 0;
   return recipes.map((recipe) => {
@@ -207,6 +231,8 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings }: BuildR
     const profit = sell ? profitPerCraft(dishes, sell.price, settings.fee, cost, ovenCost) : null;
     const soldPerDay = p?.spd ?? 0;
     const listed = p?.qty ?? 0;
+    const limit = dishLimit(soldPerDay, settings.share, paces?.get(recipe.product));
+    const { crafts, cap } = craftsWithCap(limit.dishes, dishes, settings, needsOven);
     return {
       recipe,
       product: recipe.product,
@@ -221,16 +247,20 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings }: BuildR
       soldPerDay,
       listed,
       stockDays: stockDays(listed, soldPerDay),
-      suggested: suggestedCrafts(soldPerDay, dishes, settings, needsOven),
+      suggested: crafts,
+      limit,
+      cap,
     };
   });
 }
 
 /**
  * "✨ Sugerir": among known recipes with profit > 0, a complete cost, an untrusted-free sale
- * price and under 3 days of stock, the 5 with the highest profit × suggested crafts.
+ * price and under 3 days of stock, the 5 with the highest profit × suggested crafts. With a gold
+ * budget (copper), crafts are added in that order until the ingredient spend (ingredients + oven
+ * share per craft) would exceed it; the last dish is filled partially.
  */
-export function suggest(rows: RecipeRow[], limit = 5): Map<number, number> {
+export function suggest(rows: RecipeRow[], limit = 5, budget: number | null = null): Map<number, number> {
   const picks = rows
     .filter(
       (r) =>
@@ -245,7 +275,17 @@ export function suggest(rows: RecipeRow[], limit = 5): Map<number, number> {
     )
     .sort((a, b) => (b.profit ?? 0) * b.suggested - (a.profit ?? 0) * a.suggested)
     .slice(0, limit);
-  return new Map(picks.map((r) => [r.product, r.suggested]));
+  if (budget === null) return new Map(picks.map((r) => [r.product, r.suggested]));
+  const out = new Map<number, number>();
+  let left = budget;
+  for (const r of picks) {
+    const perCraft = r.cost + r.ovenCost;
+    const crafts = perCraft > 0 ? Math.min(r.suggested, Math.floor(left / perCraft)) : r.suggested;
+    if (crafts > 0) out.set(r.product, crafts);
+    left -= crafts * perCraft;
+    if (crafts < r.suggested) break;
+  }
+  return out;
 }
 
 export interface ShoppingIngredient {

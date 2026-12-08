@@ -121,8 +121,23 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
   times and the house id are in its tooltip.
 - Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
   the two filters, **✨ Sugerir**, **Vaciar**, **🔄 Actualizar** and a 📂 file picker.
-- **⚙️ Ajustes** (talent, share, max recipes per dish, oven minutes, seconds per recipe) is
-  collapsed; its open state is kept in `localStorage` (`cocina-forever:settings-open`).
+- **⚙️ Ajustes** (talent, share, optional max recipes per dish, oven minutes, seconds per recipe,
+  optional gold budget) is collapsed; its open state is kept in `localStorage`
+  (`cocina-forever:settings-open`).
+
+## Suggested amounts (`src/core/limit.ts`)
+
+- Market limit: dishes per batch = regional sales per day (Umbral/TSM) × Cuota % × 1 listing day
+  (Forever auctions last at most 24 h). Cuota is the safety margin over regional data.
+- Real limit, once the Libro de Subasta has at least 3 sales of the dish for the chosen character
+  (all characters while it is the default "Mi personaje") in the last 14 days: your units sold per
+  day (sale time `tventa`, else `t`) × 1.2 × sell-through (sold / (sold + caducadas + canceladas)).
+- Crafts = floor(dishes / dishes per recipe), then the optional **Máx. recetas/plato** and one oven
+  for oven dishes. The Hacer cell's tooltip says which limit applied.
+- **Oro máx.** (optional): ✨ Sugerir keeps its ranking (profit × crafts, top 5) and adds crafts in
+  that order until the ingredient spend (ingredients + oven share) would exceed it, filling the last
+  dish partially.
+- Stored states from before this change with the old fixed default of 200 are migrated to no cap.
 - File status is one small muted line; details are in its tooltip.
 
 ## Environment
