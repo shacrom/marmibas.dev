@@ -1,6 +1,7 @@
 /**
  * Profit, oven, stock and shopping-list math. Pure functions, all prices in copper per unit.
  */
+import { ladderCost, type MarketDepth } from './depth.js';
 import { dishLimit, type DishLimit, type SalesPace } from './limit.js';
 import { ownSoldPerDay, type OwnSales } from './sales.js';
 import type { ItemPrice, Recipe } from './types.js';
@@ -102,6 +103,8 @@ export interface UnitPrice {
   price: number;
   where: Where;
   outlier: boolean;
+  /** Average over the cheapest listings for the units needed (auction only, more than one unit). */
+  depth?: { units: number; first: number; short: number; at: number };
 }
 
 export interface PriceContext {
@@ -110,6 +113,8 @@ export interface PriceContext {
   vendor: Record<string, number>;
   /** Cost of one dish of a craftable reagent, when it has no other price. */
   craftCost?: Record<string, number>;
+  /** Listings per price from Blizzard's last snapshot, to price big purchases. */
+  depth?: MarketDepth;
 }
 
 /** Unit price of an ingredient: the cheaper of auction (minp) and vendor; craft as last resort. */
@@ -125,18 +130,44 @@ export function unitPrice(id: number, ctx: PriceContext): UnitPrice | null {
   return null;
 }
 
+/**
+ * Unit price of buying `units` of an ingredient. At the auction house it is the average of the
+ * cheapest listings that cover those units (never below the current cheapest price, which may come
+ * from a newer scan); a vendor wins when it is cheaper than that average.
+ */
+export function bulkUnitPrice(id: number, units: number, ctx: PriceContext): UnitPrice | null {
+  const base = unitPrice(id, ctx);
+  if (!base || base.outlier || units <= 1 || !ctx.depth) return base;
+  const ah = ahPrice(ctx.prices[id]);
+  const walked = ah ? ladderCost(ctx.depth.items[String(id)], units) : null;
+  if (!ah || !walked) return base;
+  const avg = Math.max(ah.price, walked.avg);
+  const vendor = ctx.vendor[id];
+  if (vendor !== undefined && vendor > 0 && vendor <= avg) return { price: vendor, where: 'vendor', outlier: false };
+  return {
+    price: avg,
+    where: 'ah',
+    outlier: false,
+    depth: { units, first: ah.price, short: walked.short, at: ctx.depth.at },
+  };
+}
+
 export interface RecipeCost {
   cost: number;
   complete: boolean;
   missing: number[];
 }
 
-/** Σ quantity × unit price of each reagent. `complete` is false when a reagent has no price. */
-export function recipeCost(reagents: [number, number][], ctx: PriceContext): RecipeCost {
+/**
+ * Σ quantity × unit price of each reagent, for one craft out of `crafts` (the units bought for all
+ * of them set the auction average). `complete` is false when a reagent has no price.
+ */
+export function recipeCost(reagents: [number, number][], ctx: PriceContext, crafts = 1): RecipeCost {
   let cost = 0;
   const missing: number[] = [];
+  const n = Math.max(1, Math.floor(crafts || 1));
   for (const [id, qty] of reagents) {
-    const unit = unitPrice(id, ctx);
+    const unit = bulkUnitPrice(id, qty * n, ctx);
     if (unit) cost += qty * unit.price;
     else missing.push(id);
   }
@@ -217,9 +248,11 @@ export interface BuildRowsInput {
   paces?: Map<number, SalesPace>;
   /** Our own sold-per-day estimate (Blizzard snapshots); used once it covers 24 h. */
   ownSales?: OwnSales | null;
+  /** Crafts planned per product: the units bought for them set the ingredients' auction average. */
+  plan?: Map<number, number>;
 }
 
-export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, ownSales }: BuildRowsInput): RecipeRow[] {
+export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, ownSales, plan }: BuildRowsInput): RecipeRow[] {
   const oven = ahPrice(ctx.prices[OVEN_ITEM_ID]);
   const ovenShare = oven ? ovenCostPerCraft(oven.price, settings.ovenMinutes, settings.secondsPerCraft) : 0;
   return recipes.map((recipe) => {
@@ -229,7 +262,7 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, o
     const max = k && k.max > 0 ? k.max : recipe.qty;
     const dishes = dishesPerCraft(min, max, settings.talent);
     const needsOven = ovenRecipes.has(recipe.product);
-    const { cost, complete } = recipeCost(recipe.reagents, ctx);
+    const { cost, complete } = recipeCost(recipe.reagents, ctx, plan?.get(recipe.product) ?? 1);
     const ovenCost = needsOven ? ovenShare : 0;
     const p = ctx.prices[recipe.product];
     const sell = ahPrice(p);
@@ -432,7 +465,7 @@ export function shoppingList(
   }
 
   const ingredients: ShoppingIngredient[] = [...need].map(([id, n]) => {
-    const unit = unitPrice(id, ctx);
+    const unit = bulkUnitPrice(id, n, ctx);
     return { id, need: n, buy: n, unit, cost: unit ? n * unit.price : 0 };
   });
 
