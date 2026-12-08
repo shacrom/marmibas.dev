@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DEFAULT_STATE, loadState, setTicked, tickedFor } from '../src/ui/store.js';
+import { DEFAULT_STATE, loadState, saveState, setTicked, tickedFor } from '../src/ui/store.js';
 
 function memoryStorage(initial: Record<string, string>) {
   const data = new Map(Object.entries(initial));
@@ -24,7 +24,7 @@ describe('loadState', () => {
     const state = loadState();
     expect(state.character).toBe('Thrall');
     expect(state).not.toHaveProperty('bags');
-    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).toEqual({ character: 'Thrall' });
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).toEqual({ character: 'Thrall', onlyKnown: true, hideLosing: true, filtersDefaultOn: true });
   });
 
   it('defaults Tanda mínima to 20 and keeps a stored one', () => {
@@ -52,6 +52,23 @@ describe('loadState', () => {
     expect(loadState().sort).toEqual({ key: 'profit', dir: -1 });
     storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'name', dir: 1 } }));
     expect(loadState().sort).toEqual({ key: 'name', dir: 1 });
+  });
+
+  it('starts both recipe filters on for a new visitor', () => {
+    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({});
+    expect(loadState()).toMatchObject({ onlyKnown: true, hideLosing: true });
+  });
+
+  it('turns both recipe filters on once for a visitor saved with the old off default, then keeps their choice', () => {
+    const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ character: 'Thrall', onlyKnown: false, hideLosing: false }) });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    const migrated = loadState();
+    expect(migrated).toMatchObject({ character: 'Thrall', onlyKnown: true, hideLosing: true });
+    // The migration is persisted right away, so a reload before any change keeps it.
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).toMatchObject({ onlyKnown: true, hideLosing: true, filtersDefaultOn: true });
+    // After the migration the owner's own choice (e.g. «Ver todo») is respected.
+    saveState({ ...migrated, onlyKnown: false, hideLosing: false });
+    expect(loadState()).toMatchObject({ onlyKnown: false, hideLosing: false });
   });
 });
 

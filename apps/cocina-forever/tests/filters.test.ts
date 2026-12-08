@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_STATE, clearFilters, filtersActive } from '../src/ui/store.js';
 
 describe('recipe filters', () => {
-  it('are inactive by default and active when either checkbox is on', () => {
-    expect(filtersActive(DEFAULT_STATE)).toBe(false);
+  it('are both on by default and active when either checkbox is on', () => {
+    expect(DEFAULT_STATE.onlyKnown).toBe(true);
+    expect(DEFAULT_STATE.hideLosing).toBe(true);
+    expect(filtersActive(DEFAULT_STATE)).toBe(true);
+    expect(filtersActive({ onlyKnown: false, hideLosing: false })).toBe(false);
     expect(filtersActive({ onlyKnown: true, hideLosing: false })).toBe(true);
     expect(filtersActive({ onlyKnown: false, hideLosing: true })).toBe(true);
   });
