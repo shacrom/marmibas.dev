@@ -251,25 +251,23 @@ export function suggest(rows: RecipeRow[], limit = 5): Map<number, number> {
 export interface ShoppingIngredient {
   id: number;
   need: number;
-  have: number;
   buy: number;
   unit: UnitPrice | null;
-  /** Cost of what we still have to buy. */
+  /** Cost of buying the full quantity. */
   cost: number;
 }
 
 export interface ShoppingList {
   dishes: { product: number; crafts: number; dishes: number; oven: boolean }[];
   ingredients: ShoppingIngredient[];
-  ovens: { needed: number; have: number; buy: number; unit: number | null; hours: number };
+  ovens: { needed: number; buy: number; unit: number | null; hours: number };
   totals: { spend: number; dishes: number; revenue: number; profit: number };
 }
 
-/** Builds the shopping list for a plan (product id -> crafts), subtracting what the bags hold. */
+/** Builds the shopping list for a plan (product id -> crafts): the full quantity to buy. */
 export function shoppingList(
   rows: RecipeRow[],
   plan: Map<number, number>,
-  have: Record<number, number>,
   ctx: PriceContext,
   settings: Settings
 ): ShoppingList {
@@ -294,23 +292,20 @@ export function shoppingList(
   }
 
   const ingredients: ShoppingIngredient[] = [...need].map(([id, n]) => {
-    const owned = have[id] ?? 0;
-    const buy = Math.max(0, n - owned);
     const unit = unitPrice(id, ctx);
-    return { id, need: n, have: owned, buy, unit, cost: unit ? buy * unit.price : 0 };
+    return { id, need: n, buy: n, unit, cost: unit ? n * unit.price : 0 };
   });
 
   const perOven = craftsPerOven(settings.ovenMinutes, settings.secondsPerCraft);
   const ovensNeeded = ovenCrafts > 0 && perOven > 0 ? Math.ceil(ovenCrafts / perOven) : 0;
-  const ovensHave = have[OVEN_ITEM_ID] ?? 0;
-  const ovensBuy = Math.max(0, ovensNeeded - ovensHave);
+  const ovensBuy = ovensNeeded;
   const ovenUnit = ahPrice(ctx.prices[OVEN_ITEM_ID])?.price ?? null;
 
   const spend = ingredients.reduce((s, i) => s + i.cost, 0) + ovensBuy * (ovenUnit ?? 0);
   return {
     dishes,
     ingredients,
-    ovens: { needed: ovensNeeded, have: ovensHave, buy: ovensBuy, unit: ovenUnit, hours: ovensNeeded },
+    ovens: { needed: ovensNeeded, buy: ovensBuy, unit: ovenUnit, hours: ovensNeeded },
     totals: { spend, dishes: totalDishes, revenue, profit },
   };
 }

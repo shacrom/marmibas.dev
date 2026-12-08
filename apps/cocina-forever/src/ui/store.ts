@@ -1,5 +1,4 @@
 /** Browser state persisted in localStorage. Nothing here ever leaves the browser. */
-import type { BagOwner } from '../core/savedvars.js';
 import type { ScanRealm } from '../core/scan.js';
 import type { Faction } from '../core/types.js';
 
@@ -27,8 +26,6 @@ export interface UiState {
   character: string;
   /** Known recipes per character, from CraftProfit.lua. */
   known: Record<string, KnownEntry[]>;
-  /** Bag contents per owner key `realm/owner`, from BagBrother.lua. */
-  bags: BagOwner[];
   /** Product id -> crafts to make. */
   plan: Record<string, number>;
   /** User-set vendor buy prices (copper). */
@@ -64,7 +61,6 @@ export const DEFAULT_STATE: UiState = {
   hideLosing: false,
   character: DEFAULT_CHARACTER,
   known: {},
-  bags: [],
   plan: {},
   vendorOverrides: {},
   sort: { key: 'profit', dir: -1 },
@@ -79,7 +75,13 @@ export function loadState(): UiState {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return structuredClone(DEFAULT_STATE);
-    return { ...structuredClone(DEFAULT_STATE), ...(JSON.parse(raw) as Partial<UiState>) };
+    const stored = JSON.parse(raw) as Partial<UiState> & Record<string, unknown>;
+    if ('bags' in stored) {
+      // Bag contents from the retired BagBrother.lua support: drop them from storage.
+      delete stored.bags;
+      localStorage.setItem(KEY, JSON.stringify(stored));
+    }
+    return { ...structuredClone(DEFAULT_STATE), ...stored };
   } catch {
     return structuredClone(DEFAULT_STATE);
   }

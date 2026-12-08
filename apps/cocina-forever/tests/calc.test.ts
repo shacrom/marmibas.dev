@@ -151,12 +151,13 @@ describe('rows, suggest and shopping list', () => {
     expect(picks.get(200)).toBe(21);
   });
 
-  it('subtracts what the bags hold and adds the ovens needed', () => {
-    const list = shoppingList(rows, new Map([[100, 10], [200, 150]]), { 1: 50, [OVEN_ITEM_ID]: 1 }, ctx, DEFAULT_SETTINGS);
+  it('buys the full quantity and adds the ovens needed', () => {
+    const list = shoppingList(rows, new Map([[100, 10], [200, 150]]), ctx, DEFAULT_SETTINGS);
     const reagent = list.ingredients.find((i) => i.id === 1);
-    expect(reagent).toMatchObject({ need: 310, have: 50, buy: 260, cost: 26000 });
-    expect(list.ovens).toMatchObject({ needed: 2, have: 1, buy: 1, hours: 2 });
-    expect(list.totals.spend).toBe(26000 + 3000);
+    expect(reagent).toMatchObject({ need: 310, buy: 310, cost: 31000 });
+    expect(reagent).not.toHaveProperty('have');
+    expect(list.ovens).toMatchObject({ needed: 2, buy: 2, hours: 2 });
+    expect(list.totals.spend).toBe(31000 + 6000);
     expect(list.totals.dishes).toBeCloseTo(160 * 1.4);
   });
 });
