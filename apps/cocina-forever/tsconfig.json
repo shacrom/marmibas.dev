@@ -10,7 +10,9 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "allowJs": true,
+    "checkJs": false
   },
-  "include": ["src", "server", "api", "tests", "vite.config.ts"]
+  "include": ["src", "server", "api", "sync", "tests", "vite.config.ts"]
 }

@@ -10,14 +10,18 @@ function devApi(): Plugin {
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url ?? '/', 'http://localhost');
-        const match = /^\/api\/([a-z]+)$/.exec(url.pathname);
+        const match = /^\/api\/([a-z]+(?:\/[a-z]+)?)$/.exec(url.pathname);
         if (!match) return next();
         try {
-          const mod = (await server.ssrLoadModule(`/api/${match[1]}.ts`)) as {
-            GET?: (r: Request) => Promise<Response>;
-          };
-          if (!mod.GET) return next();
-          const response = await mod.GET(new Request(url, { headers: req.headers as HeadersInit }));
+          const mod = (await server.ssrLoadModule(`/api/${match[1]}.ts`)) as Record<string, (r: Request) => Promise<Response>>;
+          const handler = mod[req.method ?? 'GET'];
+          if (!handler) return next();
+          const chunks: Buffer[] = [];
+          for await (const chunk of req) chunks.push(chunk as Buffer);
+          const body = chunks.length ? Buffer.concat(chunks) : undefined;
+          const response = await handler(
+            new Request(url, { method: req.method, headers: req.headers as HeadersInit, body })
+          );
           res.statusCode = response.status;
           response.headers.forEach((v, k) => res.setHeader(k, v));
           res.end(Buffer.from(await response.arrayBuffer()));

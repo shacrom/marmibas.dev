@@ -16,8 +16,22 @@
     <header class="top">
       <h1>🍲 Cocina Forever</h1>
       <div id="source" class="source" aria-live="polite"></div>
+      <span id="account" class="account"></span>
       <button id="helpOpen" class="btn btn-icon" type="button" title="Cómo se usa" aria-label="Cómo se usa">❓</button>
     </header>
+    <dialog id="login" class="help" aria-labelledby="loginTitle">
+      <div class="help-card">
+        <form method="dialog"><button class="help-close" aria-label="Cerrar">✕</button></form>
+        <h2 id="loginTitle">🔑 Entrar</h2>
+        <form id="loginForm" class="login-form">
+          <label>Usuario<input id="loginUser" name="username" autocomplete="username" required maxlength="64"></label>
+          <label>Contraseña<input id="loginPassword" name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+          <p id="loginError" class="err" role="alert"></p>
+          <button class="btn btn-gold" type="submit">Entrar</button>
+        </form>
+        <p class="help-foot">Al entrar, la página carga sola lo que sube tu PC y calcula qué cocinar.</p>
+      </div>
+    </dialog>
     <dialog id="help" class="help" aria-labelledby="helpTitle">
       <div class="help-card">
         <form method="dialog"><button class="help-close" aria-label="Cerrar">✕</button></form>
@@ -32,7 +46,7 @@
           <li>✨ <b>Sugerir</b> o escribe en <b>Hacer</b> → 📋 <b>Copiar para Auctionator</b>.</li>
           <li>📊 <b>Estadísticas</b> y 📈 <b>Gráficos</b>: tus ventas, del Libro de Subasta.</li>
         </ol>
-        <p class="help-foot">🔒 Tus archivos no salen de tu navegador.</p>
+        <p class="help-foot">🔒 Sin entrar, tus archivos no salen de tu navegador. Con 🔑 Entrar, la página usa lo que sube tu PC.</p>
       </div>
     </dialog>
     <nav class="tabs" id="tabs" aria-label="Secciones">
@@ -41,6 +55,7 @@
       <a href="#graficos" data-tab="graficos">📈 Gráficos</a>
     </nav>
     <section id="controls" class="controls" aria-label="Controles"></section>
+    <p id="syncLine" class="file-status sync-line" aria-live="polite" hidden></p>
     <div id="dropOverlay" class="drop-overlay" hidden>📂 Suelta aquí tus archivos</div>
     <main class="layout" id="tab-recetas">
       <section id="recipes" class="panel recipes" aria-label="Recetas"></section>
