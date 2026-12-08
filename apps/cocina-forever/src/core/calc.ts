@@ -2,6 +2,7 @@
  * Profit, oven, stock and shopping-list math. Pure functions, all prices in copper per unit.
  */
 import { dishLimit, type DishLimit, type SalesPace } from './limit.js';
+import { ownSoldPerDay, type OwnSales } from './sales.js';
 import type { ItemPrice, Recipe } from './types.js';
 
 export const OVEN_ITEM_ID = 279982;
@@ -196,6 +197,8 @@ export interface RecipeRow {
   sell: AhPrice | null;
   profit: number | null;
   soldPerDay: number;
+  /** Where soldPerDay comes from: our own snapshot estimate or Umbral (TSM). */
+  soldSource: 'own' | 'umbral';
   listed: number;
   stockDays: number;
   suggested: number;
@@ -212,9 +215,11 @@ export interface BuildRowsInput {
   settings: Settings;
   /** Your sales pace per product (Libro de Subasta), for the real limit. */
   paces?: Map<number, SalesPace>;
+  /** Our own sold-per-day estimate (Blizzard snapshots); used once it covers 24 h. */
+  ownSales?: OwnSales | null;
 }
 
-export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces }: BuildRowsInput): RecipeRow[] {
+export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, ownSales }: BuildRowsInput): RecipeRow[] {
   const oven = ahPrice(ctx.prices[OVEN_ITEM_ID]);
   const ovenShare = oven ? ovenCostPerCraft(oven.price, settings.ovenMinutes, settings.secondsPerCraft) : 0;
   return recipes.map((recipe) => {
@@ -229,9 +234,11 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces }:
     const p = ctx.prices[recipe.product];
     const sell = ahPrice(p);
     const profit = sell ? profitPerCraft(dishes, sell.price, settings.fee, cost, ovenCost) : null;
-    const soldPerDay = p?.spd ?? 0;
+    const own = ownSoldPerDay(ownSales, recipe.product);
+    const soldPerDay = own ?? p?.spd ?? 0;
+    const soldSource = own === null ? 'umbral' : 'own';
     const listed = p?.qty ?? 0;
-    const limit = dishLimit(soldPerDay, settings.share, paces?.get(recipe.product));
+    const limit = dishLimit(soldPerDay, settings.share, paces?.get(recipe.product), soldSource === 'own');
     const { crafts, cap } = craftsWithCap(limit.dishes, dishes, settings, needsOven);
     return {
       recipe,
@@ -245,6 +252,7 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces }:
       sell,
       profit,
       soldPerDay,
+      soldSource,
       listed,
       stockDays: stockDays(listed, soldPerDay),
       suggested: crafts,

@@ -135,7 +135,8 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 
 ## Suggested amounts (`src/core/limit.ts`)
 
-- Market limit: dishes per batch = regional sales per day (Umbral/TSM) × Cuota % × 1 listing day
+- Market limit: dishes per batch = sales per day (our own estimate once it covers 24 h, else
+  Umbral/TSM regional) × Cuota % × 1 listing day
   (Forever auctions last at most 24 h). Cuota is the safety margin over regional data.
 - Real limit, once the Libro de Subasta has at least 3 sales of the dish for the chosen character
   (all characters while it is the default "Mi personaje") in the last 14 days: your units sold per
@@ -195,6 +196,37 @@ on the page to use them. Without logging in the page works exactly as before (lo
   share, caps, oven, budget, scan realm, vendor prices) are saved on the server. **🔄 Sincronizar**
   re-reads the server; a warning shows when the PC never uploaded or has been silent for a day.
 
+## Own sales estimate (`src/core/sales.ts`, `server/sales.ts`, `server/blizzard.ts`)
+
+Umbral's sold per day (TSM, regional) undercounts busy dishes, so the server also infers sales from
+Blizzard's hourly auction snapshots, the same method Forever Goldcraft describes ("a stack that
+shrank or a cheap listing that vanished was bought"). Only the method is shared; no Goldcraft data
+or endpoints are used.
+
+- Source: Blizzard Game Data API, OAuth client credentials (`BLIZZARD_CLIENT_ID`,
+  `BLIZZARD_CLIENT_SECRET`), host `eu.api.blizzard.com`, namespace `dynamic-forever-eu`,
+  `/data/wow/ruleset/{ruleset}/auctions/{house}` and `…/{house}/commodities` (ruleset ids
+  pvp 1, normal 2, rp 3, rppvp 15). The house ids are Umbral's (EU PvP Alliance and its Blackwater
+  house). Without the credentials nothing runs, nothing is read and the page shows Umbral's value.
+- `/api/refresh` downloads a house at most once per hour and only when a conditional request
+  (`If-Modified-Since`) says Blizzard published a new snapshot. Only cooking items are kept.
+- Diff of consecutive snapshots: an auction that vanished with MEDIUM, LONG or VERY_LONG time left
+  was sold (its quantity); one that vanished while SHORT probably expired and is counted apart; a
+  stack whose quantity went down sold the difference; new auctions add nothing; a repeated snapshot
+  is ignored and snapshots more than 2 h 15 min apart are not diffed (they only become the new
+  baseline). Cancellations look like sales and cannot be told apart: accepted noise, so the
+  estimate can run a little high for items that are often relisted.
+- Private Blob documents: `sales/state/{house}.json` (last snapshot: auction id, item, quantity,
+  unit price, time left), `sales/days/YYYY-MM-DD.json` (per house, item and UTC hour: units sold,
+  copper traded, sale events, expired units, plus the seconds of snapshot interval each hour
+  covers) and `sales/summary.json` (sold per day over 7 days and 24 h, gold and events per day,
+  hour-of-day and day-of-week profiles for later charts). Rates divide by covered time, so a
+  missed hour never reads as "no sales".
+- `/api/data` adds only the derived `ownSales` (`{ house, hours, at, items: { id: [7 d, 24 h] } }`).
+  The page uses it once it covers 24 h: **Ventas/día** shows our 7-day value with a small ◆ and the
+  tooltip "Estimación propia (fotos horarias de Blizzard)", and the market limit per dish uses it;
+  your Libro de Subasta pace still wins. A summary older than 6 h is ignored.
+
 ## Environment
 
 | Variable                | Required  | Purpose                                                        |
@@ -207,6 +239,8 @@ on the page to use them. Without logging in the page works exactly as before (lo
 | `COCINA_PASSWORD_HASH`  | login     | `node scripts/hash-password.mjs` output.                       |
 | `COCINA_SYNC_BLOB_PATH` | optional  | Blob pathname for local tests (default `sync/state.json`).     |
 | `COCINA_LIMITS_BLOB_PATH` | optional | Login limiter document (default `ratelimit/login.json`).      |
+| `BLIZZARD_CLIENT_ID`    | optional  | Battle.net API client, enables the own sales estimate.         |
+| `BLIZZARD_CLIENT_SECRET` | optional | Its secret (never logged).                                     |
 
 ## Sincronización automática (guía para el dueño)
 
