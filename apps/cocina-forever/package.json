@@ -1,0 +1,27 @@
+{
+  "name": "cocina-forever",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cooking profit planner for WoW Forever, served at wow.marmibas.dev.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "snapshot": "node scripts/snapshot.mjs"
+  },
+  "dependencies": {
+    "@vercel/functions": "3.11.3"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "typescript": "6.0.3",
+    "vite": "7.3.3",
+    "vitest": "4.1.5"
+  }
+}

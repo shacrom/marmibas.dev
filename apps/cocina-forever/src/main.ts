@@ -1,0 +1,592 @@
+import './style.css';
+import { auctionatorList } from './core/auctionator.js';
+import {
+  buildRows,
+  dishesPerCraft,
+  feeFor,
+  OVEN_ITEM_ID,
+  recipeCost,
+  shoppingList,
+  stockLevel,
+  suggest,
+  type PriceContext,
+  type RecipeRow,
+  type Settings,
+  type ShoppingList,
+} from './core/calc.js';
+import { formatMoney } from './core/money.js';
+import { parseBagBrother, parseCraftProfit } from './core/savedvars.js';
+import type { DataPayload, Faction, ItemName } from './core/types.js';
+import { estimateVendorPrices } from './core/vendor.js';
+import { STATIC_DATA } from './data/static-data.js';
+import {
+  DEFAULT_CHARACTER,
+  knownFor,
+  loadCachedData,
+  loadState,
+  saveCachedData,
+  saveState,
+  type SortKey,
+  type UiState,
+} from './ui/store.js';
+
+const REFRESH_MS = 5 * 60 * 1000;
+const ICON_URL = 'https://wow.zamimg.com/images/wow/icons/large/';
+const UMBRAL_HOME = 'https://umbralmarket.com/forever';
+
+const state: UiState = loadState();
+let data: DataPayload | null = loadCachedData<DataPayload>();
+let loadError = '';
+let flash = '';
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+// ---------------------------------------------------------------- helpers
+
+function esc(text: string | number): string {
+  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+function nameOf(id: number): { es: string; en: string; icon: string } {
+  const st: ItemName | undefined = STATIC_DATA.items[id] ?? data?.extraNames[id];
+  const p = data?.prices[id];
+  const en = p?.name ?? '';
+  return { es: st?.es ?? en ?? `#${id}`, en, icon: st?.icon || p?.icon || 'inv_misc_questionmark' };
+}
+
+function itemUrl(id: number): string {
+  return (data?.source.itemUrl ?? `${UMBRAL_HOME}/item/{id}`).replace('{id}', String(id));
+}
+
+function itemLink(id: number, cls = ''): string {
+  const n = nameOf(id);
+  return `<a class="item ${cls}" href="${esc(itemUrl(id))}" target="_blank" rel="noopener">${esc(n.es || `#${id}`)}</a>`;
+}
+
+function icon(id: number, size: 'sm' | 'lg' = 'sm'): string {
+  return `<img class="icon icon-${size}" src="${ICON_URL}${esc(nameOf(id).icon)}.jpg" alt="" loading="lazy" width="${size === 'lg' ? 44 : 28}" height="${size === 'lg' ? 44 : 28}">`;
+}
+
+function settings(): Settings {
+  return {
+    talent: state.talent,
+    fee: feeFor(state.faction),
+    share: state.sharePercent / 100,
+    maxPerDish: state.maxPerDish,
+    ovenMinutes: state.ovenMinutes,
+    secondsPerCraft: state.secondsPerCraft,
+  };
+}
+
+function priceContext(): PriceContext {
+  const vendor = { ...estimateVendorPrices(STATIC_DATA.items), ...state.vendorOverrides };
+  const ctx: PriceContext = { prices: data?.prices ?? {}, vendor };
+  // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.
+  const craftCost: Record<string, number> = {};
+  for (const r of data?.recipes ?? []) {
+    const c = recipeCost(r.reagents, ctx);
+    if (c.complete) craftCost[r.product] = c.cost / dishesPerCraft(r.qty, r.qty, 0);
+  }
+  ctx.craftCost = craftCost;
+  return ctx;
+}
+
+function haveCounts(): Record<number, number> {
+  const owner = state.bags.find((b) => !b.isGuild && b.owner === state.character);
+  return owner?.items ?? {};
+}
+
+function plan(): Map<number, number> {
+  return new Map(
+    Object.entries(state.plan)
+      .map(([k, v]) => [Number(k), Math.max(0, Math.floor(v))] as [number, number])
+      .filter(([, v]) => v > 0)
+  );
+}
+
+function persist(): void {
+  saveState(state);
+}
+
+function timeUtc(unix: number): string {
+  if (!unix) return '—';
+  const d = new Date(unix * 1000);
+  return d.toLocaleString('es-ES', { timeZone: 'UTC', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC';
+}
+
+function timeLocal(unix: number): string {
+  if (!unix) return '—';
+  return new Date(unix * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+}
+
+function days(d: number): string {
+  if (!Number.isFinite(d)) return '∞';
+  return d < 10 ? d.toFixed(1).replace('.', ',') : Math.round(d).toString();
+}
+
+function num(n: number, digits = 0): string {
+  return n.toLocaleString('es-ES', { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+}
+
+const SIDE: Record<string, string> = { a: 'Alianza', h: 'Horda' };
+
+function learnText(product: number, taughtBy: number[]): string {
+  const src = STATIC_DATA.sources[product];
+  if (src === null || (src === undefined && taughtBy.length === 0)) return 'Instructor de cocina';
+  if (!src) return taughtBy.length ? `Receta: ${taughtBy.map((id) => nameOf(id).es).join(', ')}` : '—';
+  const parts: string[] = [];
+  const vendors = src.vendors.filter((v) => !v.side || v.side === (state.faction === 'horde' ? 'h' : 'a'));
+  const shownVendors = (vendors.length ? vendors : src.vendors).slice(0, 3);
+  if (shownVendors.length) {
+    parts.push(
+      'Vendedor: ' +
+        shownVendors.map((v) => `${v.npc} (${v.zone}${v.side && SIDE[v.side] ? `, ${SIDE[v.side]}` : ''})`).join(' · ') +
+        (src.vendors.length > shownVendors.length ? ' …' : '')
+    );
+  }
+  if (src.drops.length) {
+    parts.push(
+      'Botín: ' +
+        src.drops
+          .slice(0, 3)
+          .map((d) => `${d.npc} (${d.zone}${d.chance ? `, ${num(d.chance, 1)} %` : ''})`)
+          .join(' · ')
+    );
+  }
+  if (src.quests.length) parts.push('Misión: ' + src.quests.slice(0, 2).join(' · '));
+  if (src.places.length) parts.push('Lugar: ' + src.places.slice(0, 2).join(' · '));
+  return parts.join(' — ') || 'Instructor de cocina';
+}
+
+// ---------------------------------------------------------------- data
+
+async function fetchData(): Promise<void> {
+  const qs = new URLSearchParams({ region: state.region, ruleset: state.ruleset, faction: state.faction });
+  try {
+    const res = await fetch(`/api/data?${qs}`);
+    const body = (await res.json()) as DataPayload & { error?: string };
+    if (!res.ok || body.error) throw new Error(body.error ?? `HTTP ${res.status}`);
+    data = body;
+    loadError = '';
+    saveCachedData(body);
+  } catch (err) {
+    loadError = err instanceof Error ? err.message : String(err);
+  }
+  renderAll();
+}
+
+// ---------------------------------------------------------------- render: header
+
+function renderHeader(): void {
+  const owners = state.bags.filter((b) => !b.isGuild).map((b) => b.owner);
+  const characters = [...new Set([state.character, ...Object.keys(state.known), ...owners])].filter(Boolean);
+  const sets = (data?.sets ?? []).filter((s) => !s.empty && s.ruleset);
+  const rulesetOptions = sets.length
+    ? sets.map((s) => `<option value="${esc(s.ruleset ?? '')}" ${s.ruleset === state.ruleset ? 'selected' : ''}>${esc(s.label)}</option>`).join('')
+    : `<option value="${esc(state.ruleset)}">${esc(state.ruleset)}</option>`;
+  const factions: [Faction, string][] = [
+    ['alliance', 'Alianza (5 %)'],
+    ['horde', 'Horda (5 %)'],
+    ['neutral', 'Neutral · Blackwater (15 %)'],
+  ];
+  const knownCount = knownFor(state).size;
+  const fromFile = (state.known[state.character]?.length ?? 0) > 0;
+  const bagsOwner = state.bags.find((b) => !b.isGuild && b.owner === state.character);
+
+  $('#controls').innerHTML = `
+    <div class="ctl-group">
+      <label>Personaje
+        <input id="character" list="characters" value="${esc(state.character)}" autocomplete="off">
+        <datalist id="characters">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+      </label>
+      <label>Región
+        <select id="region"><option value="eu" ${state.region === 'eu' ? 'selected' : ''}>EU</option><option value="us" ${state.region === 'us' ? 'selected' : ''}>US</option></select>
+      </label>
+      <label>Reinos<select id="ruleset">${rulesetOptions}</select></label>
+      <label>Subasta<select id="faction">${factions.map(([v, t]) => `<option value="${v}" ${v === state.faction ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    </div>
+    <div class="ctl-group">
+      <label title="Legado Maestro cocinero: 10 % por rango de sacar un plato extra">Talento %
+        <input id="talent" type="number" min="0" max="50" step="10" value="${state.talent}"></label>
+      <label title="Parte de lo que se vende al día que quieres cubrir">Cuota %
+        <input id="share" type="number" min="1" max="100" value="${state.sharePercent}"></label>
+      <label>Máx. recetas/plato<input id="maxPerDish" type="number" min="1" max="1000" value="${state.maxPerDish}"></label>
+      <label title="Minutos que dura el Horno de hierro puesto">Horno min<input id="ovenMinutes" type="number" min="1" max="60" value="${state.ovenMinutes}"></label>
+      <label title="Segundos por receta (Cookie's Stirring Rod: −25 %)">s/receta<input id="secondsPerCraft" type="number" min="0.5" max="10" step="0.25" value="${state.secondsPerCraft}"></label>
+    </div>
+    <div class="ctl-group">
+      <label class="check"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
+      <label class="check"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
+      <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
+      <button id="clear" class="btn" type="button">Vaciar</button>
+    </div>
+    <div class="ctl-group files">
+      <label class="drop" id="drop">
+        <input id="files" type="file" accept=".lua,text/plain" multiple hidden>
+        <span>📂 Arrastra aquí <b>CraftProfit.lua</b> y/o <b>BagBrother.lua</b> (o pulsa para elegir)</span>
+        <small>Se leen en tu navegador; no se suben a ningún sitio.</small>
+      </label>
+      <div class="file-status">
+        <span>${fromFile ? '✔' : 'ℹ'} Recetas: ${knownCount} ${fromFile ? 'de CraftProfit.lua' : '(lista inicial; carga CraftProfit.lua para actualizarla)'}</span>
+        <span>${bagsOwner ? `✔ Bolsas y banco de ${esc(bagsOwner.owner)}` : state.bags.length ? 'ℹ Elige un personaje de BagBrother para restar lo que llevas' : 'ℹ Sin BagBrother.lua: no se resta lo que ya tienes'}</span>
+        ${flash ? `<span class="flash">${esc(flash)}</span>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderSource(): void {
+  const el = $('#source');
+  const credit = `<a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Data by Umbral Market</a>`;
+  if (!data) {
+    el.innerHTML = `${loadError ? `<span class="err">⚠ ${esc(loadError)}</span>` : 'Cargando precios…'} · ${credit}`;
+    return;
+  }
+  const faction = { alliance: 'Alianza', horde: 'Horda', neutral: 'Blackwater' }[data.faction];
+  el.innerHTML = `
+    <span>Precios: volcado de Blizzard de las <b>${timeUtc(data.updated)}</b> · ${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction} (casa ${data.house})</span>
+    <span>Fuente: Umbral Market (leído ${timeLocal(data.scanned)}, en caché ${timeLocal(data.fetchedAt)})</span>
+    ${loadError ? `<span class="err">⚠ ${esc(loadError)} — mostrando los últimos datos</span>` : ''}
+    ${credit}`;
+}
+
+// ---------------------------------------------------------------- render: table
+
+let rowsCache: RecipeRow[] = [];
+
+function computeRows(): RecipeRow[] {
+  if (!data) return [];
+  rowsCache = buildRows({
+    recipes: data.recipes,
+    known: knownFor(state),
+    ovenRecipes: new Set(STATIC_DATA.ovenRecipes),
+    ctx: priceContext(),
+    settings: settings(),
+  });
+  return rowsCache;
+}
+
+function sortValue(r: RecipeRow, key: SortKey): number | string {
+  switch (key) {
+    case 'name':
+      return nameOf(r.product).es.toLowerCase();
+    case 'known':
+      return r.known ? 1 : 0;
+    case 'oven':
+      return r.oven ? 1 : 0;
+    case 'profit':
+      return r.profit ?? -Infinity;
+    case 'price':
+      return r.sell?.price ?? -Infinity;
+    case 'spd':
+      return r.soldPerDay;
+    case 'days':
+      return Number.isFinite(r.stockDays) ? r.stockDays : 1e9;
+    case 'make':
+      return state.plan[r.product] ?? 0;
+  }
+}
+
+const COLUMNS: [SortKey, string, string][] = [
+  ['make', 'Hacer', 'num'],
+  ['name', 'Plato', ''],
+  ['known', 'Sé', 'center'],
+  ['oven', 'Dónde', 'center'],
+  ['profit', 'Beneficio/receta', 'num'],
+  ['price', 'Precio', 'num'],
+  ['spd', 'Ventas/día', 'num'],
+  ['days', 'Existencias', 'num'],
+];
+
+function renderTable(): void {
+  const rows = computeRows()
+    .filter((r) => !state.onlyKnown || r.known)
+    .filter((r) => !state.hideLosing || (r.profit ?? 0) > 0)
+    .sort((a, b) => {
+      const va = sortValue(a, state.sort.key);
+      const vb = sortValue(b, state.sort.key);
+      const c = typeof va === 'string' ? va.localeCompare(String(vb), 'es') : va - (vb as number);
+      return c * state.sort.dir;
+    });
+
+  const head = COLUMNS.map(([key, label, cls]) => {
+    const active = state.sort.key === key;
+    return `<th class="${cls} sortable ${active ? 'active' : ''}" data-sort="${key}" ${key === 'name' ? 'colspan="2"' : ''} aria-sort="${active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}">${label}${active ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : ''}</th>`;
+  }).join('');
+
+  const body = rows
+    .map((r) => {
+      const n = nameOf(r.product);
+      const make = state.plan[r.product] ?? '';
+      const level = r.listed > 0 ? stockLevel(r.stockDays) : 'green';
+      const profitCls = r.profit === null ? '' : r.profit > 0 ? 'pos' : 'neg';
+      const flags = [
+        !r.complete ? '<span class="tag warn" title="Falta el precio de algún ingrediente">coste incompleto</span>' : '',
+        r.sell?.outlier ? '<span class="tag warn" title="Precio disparado con pocas unidades y casi sin ventas: se usa la venta media de TSM">precio raro</span>' : '',
+      ].join('');
+      const learn = r.known ? '' : `<div class="learn">Se aprende: ${esc(learnText(r.product, r.recipe.taughtBy))}</div>`;
+      return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
+        <td class="num"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
+        <td class="ico">${icon(r.product)}</td>
+        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}</td>
+        <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
+        <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
+        <td class="num ${profitCls}">${r.profit === null ? '—' : formatMoney(r.profit)}</td>
+        <td class="num">${formatMoney(r.sell?.price)}</td>
+        <td class="num">${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}</td>
+        <td class="num"><span class="stock ${level}">${r.listed > 0 ? days(r.stockDays) + ' d' : 'nada'}</span></td>
+      </tr>`;
+    })
+    .join('');
+
+  $('#recipes').innerHTML = data
+    ? `<table><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="9" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody></table>`
+    : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
+}
+
+// ---------------------------------------------------------------- render: shopping list
+
+let lastList: ShoppingList | null = null;
+
+function whereLabel(where: string | undefined): string {
+  return where === 'vendor' ? 'Vendedor' : where === 'craft' ? 'Fabricar' : where === 'ah' ? 'Subasta' : '¿?';
+}
+
+function renderShopping(): void {
+  const el = $('#shopping');
+  const p = plan();
+  if (!data || p.size === 0) {
+    lastList = null;
+    el.innerHTML = `<h2>Lista de la compra</h2><p class="empty">Escribe cuántas recetas quieres hacer en la columna «Hacer» o pulsa <b>✨ Sugerir</b>.</p>`;
+    return;
+  }
+  const s = settings();
+  const ctx = priceContext();
+  const list = shoppingList(rowsCache, p, haveCounts(), ctx, s);
+  lastList = list;
+
+  const dishCards = list.dishes
+    .map(
+      (d) => `<div class="card dish">${icon(d.product)}<div><b>${num(d.crafts)}×</b> ${itemLink(d.product)} <span class="muted">→ ≈${num(d.dishes, 0)} platos</span>${d.oven ? ' <span class="tag">🔥</span>' : ''}</div></div>`
+    )
+    .join('');
+  const ovenCard = list.ovens.needed
+    ? `<div class="card dish oven">⏱ <div><b>${list.ovens.hours} h</b> de horno <span class="muted">(un horno por hora; ${list.ovens.needed} horno${list.ovens.needed > 1 ? 's' : ''})</span></div></div>`
+    : '';
+
+  const ingredients = [...list.ingredients].sort((a, b) => b.cost - a.cost);
+  const ingCards = ingredients
+    .map((i) => {
+      const done = i.buy === 0;
+      const vendorEditable = i.unit?.where === 'vendor' || state.vendorOverrides[i.id] !== undefined;
+      return `<div class="card ing ${done ? 'done' : ''}">
+        ${icon(i.id, 'lg')}
+        <div class="ing-body">
+          <div class="ing-name">${itemLink(i.id)}</div>
+          <div class="ing-buy">${done ? '✔ Ya lo tienes' : `Comprar <b>${num(i.buy)}</b>`} <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
+          <div class="muted">${formatMoney(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button> · Tienes ${num(i.have)} de ${num(i.need)}</div>
+        </div>
+        <div class="ing-cost">${done ? '' : formatMoney(i.cost)}</div>
+      </div>`;
+    })
+    .join('');
+  const ovenIng = list.ovens.needed
+    ? `<div class="card ing ${list.ovens.buy === 0 ? 'done' : ''}">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">${list.ovens.buy ? `Comprar <b>${list.ovens.buy}</b>` : '✔ Ya lo tienes'} <span class="where-tag w-ah">Subasta</span></div><div class="muted">${formatMoney(list.ovens.unit)}/u · Tienes ${list.ovens.have} de ${list.ovens.needed}</div></div><div class="ing-cost">${list.ovens.buy ? formatMoney((list.ovens.unit ?? 0) * list.ovens.buy) : ''}</div></div>`
+    : '';
+
+  const t = list.totals;
+  el.innerHTML = `
+    <h2>Lista de la compra</h2>
+    <div class="cards">${dishCards}${ovenCard}</div>
+    <div class="totals">
+      <div><span>Gasto</span><b>${formatMoney(t.spend)}</b></div>
+      <div><span>Platos</span><b>${num(t.dishes)}</b></div>
+      <div><span>Ingresos tras comisión</span><b>${formatMoney(t.revenue)}</b></div>
+      <div><span>Beneficio</span><b class="${t.profit >= 0 ? 'pos' : 'neg'}">${formatMoney(t.profit)}</b></div>
+    </div>
+    <div class="actions">
+      <button id="copyAuctionator" class="btn btn-gold" type="button">📋 Copiar para Auctionator</button>
+      <span id="copyStatus" class="muted" role="status"></span>
+    </div>
+    <div class="cards ings">${ovenIng}${ingCards}</div>
+    <p class="credit-line">Precios de <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Data by Umbral Market</a> · volcado ${timeUtc(data.updated)}</p>`;
+}
+
+function auctionatorText(): string {
+  if (!lastList) return '';
+  const items = lastList.ingredients
+    .filter((i) => i.buy > 0 && i.unit?.where === 'ah')
+    .map((i) => ({ name: nameOf(i.id).es, quantity: i.buy }));
+  if (lastList.ovens.buy > 0) items.push({ name: nameOf(OVEN_ITEM_ID).es, quantity: lastList.ovens.buy });
+  return auctionatorList(items);
+}
+
+// ---------------------------------------------------------------- render all
+
+function renderAll(): void {
+  renderHeader();
+  renderSource();
+  renderTable();
+  renderShopping();
+}
+
+// ---------------------------------------------------------------- files
+
+async function handleFiles(files: FileList | File[]): Promise<void> {
+  const messages: string[] = [];
+  for (const file of Array.from(files)) {
+    try {
+      const text = await file.text();
+      if (text.includes('CraftProfitCharDB')) {
+        const recipes = parseCraftProfit(text);
+        const cooking = new Set([
+          ...(data?.recipes ?? []).map((r) => r.product),
+          ...Object.keys(STATIC_DATA.sources).map(Number),
+        ]);
+        const known = recipes.filter((r) => cooking.has(r.product));
+        if (state.character === DEFAULT_CHARACTER) {
+          const fromPath = /([^\\/]+)[\\/]SavedVariables/i.exec((file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '');
+          if (fromPath?.[1]) state.character = fromPath[1];
+        }
+        state.known[state.character] = known.map((r) => ({ product: r.product, min: r.min, max: r.max }));
+        messages.push(`CraftProfit: ${known.length} recetas de cocina para ${state.character}`);
+      } else if (text.includes('BrotherBags')) {
+        state.bags = parseBagBrother(text);
+        const chars = state.bags.filter((b) => !b.isGuild);
+        if (!chars.some((c) => c.owner === state.character) && chars[0]) {
+          const knownChar = Object.keys(state.known).find((k) => chars.some((c) => c.owner === k));
+          state.character = knownChar ?? chars[0].owner;
+        }
+        messages.push(`BagBrother: ${chars.length} personajes, ${state.bags.length - chars.length} hermandades`);
+      } else {
+        messages.push(`${file.name}: no parece CraftProfit.lua ni BagBrother.lua`);
+      }
+    } catch (err) {
+      messages.push(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  flash = messages.join(' · ');
+  persist();
+  renderAll();
+}
+
+// ---------------------------------------------------------------- events
+
+function numberInput(id: string, value: string): void {
+  const v = Number(value);
+  if (!Number.isFinite(v)) return;
+  const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
+  if (id === 'talent') state.talent = clamp(v, 0, 50);
+  if (id === 'share') state.sharePercent = clamp(v, 1, 100);
+  if (id === 'maxPerDish') state.maxPerDish = clamp(Math.floor(v), 1, 1000);
+  if (id === 'ovenMinutes') state.ovenMinutes = clamp(v, 1, 60);
+  if (id === 'secondsPerCraft') state.secondsPerCraft = clamp(v, 0.5, 10);
+}
+
+function bind(): void {
+  const controls = $('#controls');
+  controls.addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.id === 'files' && t.files) {
+      void handleFiles(t.files);
+      return;
+    }
+    if (t.id === 'character') state.character = t.value.trim() || DEFAULT_CHARACTER;
+    else if (t.id === 'region' || t.id === 'ruleset' || t.id === 'faction') {
+      if (t.id === 'region') state.region = t.value;
+      if (t.id === 'ruleset') state.ruleset = t.value;
+      if (t.id === 'faction') state.faction = t.value as Faction;
+      persist();
+      void fetchData();
+      return;
+    } else if (t.id === 'onlyKnown') state.onlyKnown = t.checked;
+    else if (t.id === 'hideLosing') state.hideLosing = t.checked;
+    else numberInput(t.id, t.value);
+    persist();
+    renderAll();
+  });
+  controls.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.id === 'suggest') {
+      const picks = suggest(rowsCache);
+      state.plan = Object.fromEntries(picks);
+      flash = picks.size ? `Sugeridas ${picks.size} recetas` : 'Nada que sugerir con estos precios';
+      persist();
+      renderAll();
+    } else if (t.id === 'clear') {
+      state.plan = {};
+      flash = '';
+      persist();
+      renderAll();
+    }
+  });
+  const drop = () => $('#drop');
+  controls.addEventListener('dragover', (e) => {
+    if (!(e.target as HTMLElement).closest('#drop')) return;
+    e.preventDefault();
+    drop().classList.add('over');
+  });
+  controls.addEventListener('dragleave', () => drop()?.classList.remove('over'));
+  controls.addEventListener('drop', (e) => {
+    if (!(e.target as HTMLElement).closest('#drop')) return;
+    e.preventDefault();
+    drop().classList.remove('over');
+    if (e.dataTransfer?.files.length) void handleFiles(e.dataTransfer.files);
+  });
+
+  $('#recipes').addEventListener('click', (e) => {
+    const th = (e.target as HTMLElement).closest('th[data-sort]') as HTMLElement | null;
+    if (!th) return;
+    const key = th.dataset.sort as SortKey;
+    state.sort = state.sort.key === key ? { key, dir: state.sort.dir === 1 ? -1 : 1 } : { key, dir: key === 'name' ? 1 : -1 };
+    persist();
+    renderTable();
+  });
+  $('#recipes').addEventListener('input', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (!t.classList.contains('make')) return;
+    const v = Math.max(0, Math.floor(Number(t.value) || 0));
+    if (v > 0) state.plan[t.dataset.product as string] = v;
+    else delete state.plan[t.dataset.product as string];
+    t.closest('tr')?.classList.toggle('planned', v > 0);
+    persist();
+    renderShopping();
+  });
+
+  $('#shopping').addEventListener('click', async (e) => {
+    const t = e.target as HTMLElement;
+    if (t.id === 'copyAuctionator') {
+      const text = auctionatorText();
+      const status = $('#copyStatus');
+      if (!text.includes('^')) {
+        status.textContent = 'No hay nada que comprar en la subasta.';
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(text);
+        status.textContent = '¡Copiado! En Auctionator: Comprar › Importar.';
+      } catch {
+        window.prompt('Copia este texto para Auctionator:', text);
+      }
+    } else if (t.classList.contains('vendor-edit')) {
+      const id = t.dataset.id as string;
+      const current = state.vendorOverrides[id];
+      const answer = window.prompt(
+        `Precio de vendedor de ${nameOf(Number(id)).es} en cobre (vacío = quitar):`,
+        current !== undefined ? String(current) : ''
+      );
+      if (answer === null) return;
+      const v = Math.round(Number(answer));
+      if (answer.trim() === '' || !Number.isFinite(v) || v <= 0) delete state.vendorOverrides[id];
+      else state.vendorOverrides[id] = v;
+      persist();
+      renderAll();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- start
+
+bind();
+renderAll();
+void fetchData();
+setInterval(() => void fetchData(), REFRESH_MS);
