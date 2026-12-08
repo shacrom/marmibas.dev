@@ -1,5 +1,6 @@
 /** Shared types for the browser app and the serverless API. Prices are copper per unit. */
 import type { OwnSales } from './sales.js';
+import type { MarketDepth } from './depth.js';
 
 export interface Recipe {
   /** Blizzard recipe id (profession API) or null. */
@@ -68,6 +69,8 @@ export interface DataPayload {
   extraNames: Record<string, ItemName>;
   /** Our own sold-per-day estimate from Blizzard's hourly snapshots, when available. */
   ownSales?: OwnSales;
+  /** Units listed per price (Blizzard's last snapshot), when available. */
+  depth?: MarketDepth;
 }
 
 export interface ItemName {

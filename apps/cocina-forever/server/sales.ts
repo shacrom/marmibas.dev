@@ -26,6 +26,7 @@ import {
   type SalesDay,
   type TimeLeft,
 } from '../src/core/sales.js';
+import { buildDepth, type MarketDepth } from '../src/core/depth.js';
 import { blizzardEnv, fetchHouseAuctions, type BlizzardEnv, type Fetcher, type HouseAuctions, type Modified } from './blizzard.js';
 import { cacheGet, cacheSet } from './cache.js';
 import { dayOf } from './history.js';
@@ -208,6 +209,33 @@ export async function recordSales(targets: HouseTarget[], ids: Set<number>, deps
     }
   }
   return { houses: outcomes, summary };
+}
+
+/**
+ * Units listed per price for one house, from the last stored snapshot (the same listings the
+ * sales estimate keeps). Only aggregated ladders reach the page, never auction ids or times.
+ * Null without credentials, data or on any error.
+ */
+export async function depthFor(
+  house: number,
+  deps: Pick<SalesDeps, 'env' | 'stores' | 'now' | 'cache'> = salesDeps()
+): Promise<MarketDepth | null> {
+  if (!deps.env) return null;
+  const key = `sales:v2:depth:${house}`;
+  try {
+    let depth = deps.cache ? await cacheGet<MarketDepth>(key) : null;
+    if (!depth) {
+      const { state } = await deps.stores.state(house).read();
+      if (!state.snapshot) return null;
+      depth = { at: state.snapshot, items: buildDepth(state.listings.map(unpack)) };
+      if (deps.cache) await cacheSet(key, depth, 10 * 60);
+    }
+    if (deps.now() - depth.at > SUMMARY_MAX_AGE) return null;
+    return depth;
+  } catch (err) {
+    console.error('depth read', err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 /** Derived per-day rates for one house, or null (no credentials, no data, stale, any error). */

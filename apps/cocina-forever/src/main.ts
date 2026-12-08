@@ -30,11 +30,12 @@ import {
   mergeLibro,
   type Libro,
 } from './core/libro.js';
+import { wallUnits } from './core/depth.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
-import { moneyHtml } from './core/money.js';
+import { moneyHtml, moneyLabel } from './core/money.js';
 import { pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
 import { STATIC_DATA } from './data/static-data.js';
@@ -140,6 +141,7 @@ function priceContext(): PriceContext {
     vendorOverrides: state.vendorOverrides,
   });
   priceSources = sources;
+  if (data?.depth) ctx.depth = data.depth;
   return ctx;
 }
 
@@ -407,6 +409,7 @@ function computeRows(): RecipeRow[] {
     ctx: priceContext(),
     settings: settings(),
     ownSales: data.ownSales,
+    plan: plan(),
     paces: salesPaces(libro, {
       character: state.character === DEFAULT_CHARACTER ? null : state.character,
       now: Math.floor(Date.now() / 1000),
@@ -477,15 +480,46 @@ function tickedTotalFoot(): string {
   return `<tfoot><tr class="ticked-total"><td colspan="11" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
 }
 
-/** Refreshes one row's «Ganancia total» and the ticked sum without re-rendering the table (keeps focus). */
+const COST_TITLE =
+  'Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento. Con «Hacer», cada ingrediente de subasta cuenta la media de las unidades más baratas que necesitas comprar';
+const BREAKEVEN_TITLE = 'Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta';
+
+function profitClass(p: number | null): string {
+  return p === null ? '' : p > 0 ? 'pos' : 'neg';
+}
+
+/** «Muro» under the sale price: units listed up to 5 % above the cheapest (Blizzard's last snapshot). */
+function wallHtml(r: RecipeRow): string {
+  const depth = data?.depth;
+  if (!depth) return '';
+  const wall = wallUnits(depth.items[String(r.product)]);
+  const crowded = wall > Math.max(1, r.soldPerDay);
+  const title = `${num(wall)} unidades a la venta hasta un 5 % por encima del precio más barato (subasta de Blizzard de las ${timeUtc(depth.at)}). ${crowded ? 'Son más de las que se venden en un día: tardarás en vender o tendrás que bajar el precio.' : 'Se venden en menos de un día.'}`;
+  return `<small class="wall ${crowded ? 'crowded' : ''}" title="${esc(title)}">${num(wall)} u. a ≤ +5 %</small>`;
+}
+
+/**
+ * Refreshes one row's money cells and the ticked sum without re-rendering the table (keeps focus).
+ * «Hacer» changes the ingredients' auction average, so cost, minimum and profit move too.
+ */
 function syncTotals(product?: number): void {
   if (product !== undefined) {
-    const cell = document.querySelector<HTMLElement>(`#recipes td[data-total="${product}"]`);
+    computeRows();
     const row = rowsCache.find((r) => r.product === product);
-    if (cell && row) {
+    const cell = (k: string) => document.querySelector<HTMLElement>(`#recipes td[data-${k}="${product}"]`);
+    if (row) {
       const total = totalProfit(row.profit, state.plan[product] ?? 0);
-      cell.className = `num total-col ${moneyClass(total)}`;
-      cell.innerHTML = totalCell(total);
+      const set = (k: string, cls: string, html: string) => {
+        const c = cell(k);
+        if (c) {
+          c.className = cls;
+          c.innerHTML = html;
+        }
+      };
+      set('cost', 'num muted', moneyHtml(costPerDish(row)));
+      set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
+      set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
+      set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
     }
   }
   const foot = document.querySelector<HTMLElement>('#recipes tfoot');
@@ -535,10 +569,10 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
-        <td class="num muted" title="Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento">${moneyHtml(costPerDish(r))}</td>
-        <td class="num ${breakEvenCls(r)}" title="Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
-        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}</td>
-        <td class="num ${profitCls}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
+        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}</td>
+        <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
+        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${wallHtml(r)}</td>
+        <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`;
     })
@@ -594,7 +628,7 @@ function renderShopping(): void {
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
           <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted">${moneyHtml(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
+          <div class="muted">${moneyHtml(i.unit?.price)}/u${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (subasta de Blizzard de las ${timeUtc(i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''} ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
         </div>
         <div class="ing-cost">${moneyHtml(i.cost)}</div>
       </div>`;

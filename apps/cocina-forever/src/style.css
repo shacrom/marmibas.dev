@@ -414,6 +414,16 @@ input.make {
   text-align: right;
 }
 
+.wall {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.wall.crowded {
+  color: var(--warn);
+}
+
 input.make-all {
   display: block;
   margin: 4px 0 0 auto;
