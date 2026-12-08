@@ -17,6 +17,7 @@ export default [
       'node_modules/**',
       'public/**',
       'coverage/**',
+      'apps/**',
       '*.config.*.timestamp-*',
     ],
   },

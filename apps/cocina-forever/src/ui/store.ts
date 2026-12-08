@@ -1,0 +1,110 @@
+/** Browser state persisted in localStorage. Nothing here ever leaves the browser. */
+import type { BagOwner } from '../core/savedvars.js';
+import type { Faction } from '../core/types.js';
+
+export interface KnownEntry {
+  product: number;
+  min: number;
+  max: number;
+}
+
+export type SortKey = 'name' | 'known' | 'oven' | 'profit' | 'price' | 'spd' | 'days' | 'make';
+
+export interface UiState {
+  region: string;
+  ruleset: string;
+  faction: Faction;
+  talent: number;
+  sharePercent: number;
+  maxPerDish: number;
+  ovenMinutes: number;
+  secondsPerCraft: number;
+  onlyKnown: boolean;
+  hideLosing: boolean;
+  character: string;
+  /** Known recipes per character, from CraftProfit.lua. */
+  known: Record<string, KnownEntry[]>;
+  /** Bag contents per owner key `realm/owner`, from BagBrother.lua. */
+  bags: BagOwner[];
+  /** Product id -> crafts to make. */
+  plan: Record<string, number>;
+  /** User-set vendor buy prices (copper). */
+  vendorOverrides: Record<string, number>;
+  sort: { key: SortKey; dir: 1 | -1 };
+}
+
+/**
+ * Recipes the owner knows (item ids), used until a CraftProfit.lua is loaded.
+ * Loading CraftProfit.lua for a character replaces this list for that character.
+ */
+export const DEFAULT_KNOWN_PRODUCTS = [
+  4457, 5525, 5527, 13928, 2681, 2679, 2680, 3662, 2687, 279981, 274971, 2684, 3728, 5476, 6888, 1017,
+  3666, 2683, 724, 250079, 3664, 21072, 17222, 13932, 3663, 3729, 7676, 249867, 250080, 8364, 13927,
+];
+
+export const DEFAULT_CHARACTER = 'Mi personaje';
+
+export const DEFAULT_STATE: UiState = {
+  region: 'eu',
+  ruleset: 'pvp',
+  faction: 'alliance',
+  talent: 40,
+  sharePercent: 10,
+  maxPerDish: 200,
+  ovenMinutes: 5,
+  secondsPerCraft: 3,
+  onlyKnown: false,
+  hideLosing: false,
+  character: DEFAULT_CHARACTER,
+  known: {},
+  bags: [],
+  plan: {},
+  vendorOverrides: {},
+  sort: { key: 'profit', dir: -1 },
+};
+
+const KEY = 'cocina-forever:v1';
+
+export function loadState(): UiState {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return structuredClone(DEFAULT_STATE);
+    return { ...structuredClone(DEFAULT_STATE), ...(JSON.parse(raw) as Partial<UiState>) };
+  } catch {
+    return structuredClone(DEFAULT_STATE);
+  }
+}
+
+export function saveState(state: UiState): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    // Storage full or blocked: settings simply do not persist.
+  }
+}
+
+const DATA_KEY = 'cocina-forever:last-data';
+
+export function loadCachedData<T>(): T | null {
+  try {
+    const raw = localStorage.getItem(DATA_KEY);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedData(data: unknown): void {
+  try {
+    localStorage.setItem(DATA_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore.
+  }
+}
+
+/** Known recipes of the current character, or the default list when none was loaded. */
+export function knownFor(state: UiState): Map<number, { min: number; max: number }> {
+  const loaded = state.known[state.character];
+  if (loaded && loaded.length > 0) return new Map(loaded.map((k) => [k.product, { min: k.min, max: k.max }]));
+  return new Map(DEFAULT_KNOWN_PRODUCTS.map((id) => [id, { min: 0, max: 0 }]));
+}

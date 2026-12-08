@@ -1,0 +1,90 @@
+/** Shared types for the browser app and the serverless API. Prices are copper per unit. */
+
+export interface Recipe {
+  /** Blizzard recipe id (profession API) or null. */
+  recipe: number | null;
+  spell: number;
+  /** English recipe name as given by Umbral. */
+  name: string;
+  /** Item id the recipe creates. */
+  product: number;
+  qty: number;
+  reagents: [number, number][];
+  /** Recipe items that teach it; empty = taught by the trainer. */
+  taughtBy: number[];
+  skill: number | null;
+}
+
+/** Price row of one item in one auction house (subset of Umbral's /items row). */
+export interface ItemPrice {
+  /** English name from Umbral. */
+  name: string;
+  icon: string;
+  minp: number;
+  mkt: number;
+  qty: number;
+  /** TSM regional units sold per day. */
+  spd: number;
+  /** TSM regional average sale price. */
+  avg: number;
+}
+
+export interface HouseSet {
+  set: string;
+  ruleset: string | null;
+  label: string;
+  empty: boolean;
+  houses: { alliance: number; horde: number; neutral: number };
+  updated: number;
+}
+
+export type Faction = 'alliance' | 'horde' | 'neutral';
+
+/** Payload of GET /api/data. */
+export interface DataPayload {
+  source: {
+    name: string;
+    home: string;
+    credit: string;
+    itemUrl: string;
+  };
+  region: string;
+  sets: HouseSet[];
+  set: string;
+  label: string;
+  ruleset: string | null;
+  faction: Faction;
+  house: number;
+  /** Blizzard publish time of this house's snapshot (unix seconds). */
+  updated: number;
+  /** When Umbral read it (unix seconds). */
+  scanned: number;
+  /** When our server fetched it from Umbral (unix seconds). */
+  fetchedAt: number;
+  recipes: Recipe[];
+  prices: Record<string, ItemPrice>;
+  /** Spanish names for ids missing from the static snapshot. */
+  extraNames: Record<string, ItemName>;
+}
+
+export interface ItemName {
+  es: string;
+  icon: string;
+  /** Vendor sell price in copper (what a vendor pays you). */
+  sell?: number;
+}
+
+export interface RecipeSource {
+  vendors: { npc: string; zone: string; side: string }[];
+  drops: { npc: string; zone: string; chance: number | null }[];
+  quests: string[];
+  places: string[];
+}
+
+export interface StaticData {
+  items: Record<string, ItemName>;
+  /** By product item id. null = taught by the trainer. */
+  sources: Record<string, RecipeSource | null>;
+  /** Product ids of the recipes that need an Iron Oven. */
+  ovenRecipes: number[];
+}
