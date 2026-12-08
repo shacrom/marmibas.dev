@@ -305,8 +305,8 @@ export const MIN_BATCH_HINT = 'Ningún plato llega a la tanda mínima; bájala o
 export interface SuggestRules {
   /** Skip dishes that sell fewer than this per day (market or your own pace). */
   minSoldPerDay?: number;
-  /** Every suggested dish yields at least this many dishes; its crafts are raised to reach it. */
-  minDishes?: number;
+  /** Every suggested dish gets at least this many crafts (raised from the market limit). */
+  minCrafts?: number;
   /** With prices and the auction cut, profit is re-checked at the suggested crafts (market depth). */
   ctx?: PriceContext;
   fee?: number;
@@ -317,7 +317,7 @@ export interface SuggestRules {
 /** Known recipes with a complete cost, a trusted sale price and under 3 days of stock. */
 function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeRow[] {
   const minSold = rules.minSoldPerDay ?? 0;
-  const raise = (rules.minDishes ?? 0) > 0;
+  const raise = (rules.minCrafts ?? 0) > 0;
   return rows.filter(
     (r) =>
       r.known &&
@@ -332,10 +332,10 @@ function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeR
   );
 }
 
-/** Crafts ✨ Sugerir proposes for a row: the market limit, raised to reach `minDishes` unless a cap forbids it. */
-function plannedCrafts(r: RecipeRow, minDishes: number, s?: SuggestRules['settings']): number | null {
-  if (minDishes <= 0 || r.dishes <= 0) return r.suggested;
-  const need = Math.ceil(minDishes / r.dishes - 1e-9);
+/** Crafts ✨ Sugerir proposes for a row: the market limit, raised to `minCrafts` unless a cap forbids it. */
+function plannedCrafts(r: RecipeRow, minCrafts: number, s?: SuggestRules['settings']): number | null {
+  if (minCrafts <= 0 || r.dishes <= 0) return r.suggested;
+  const need = minCrafts;
   if (r.suggested >= need) return r.suggested;
   // A manual cap or the oven's hour stops the dish below the minimum: not suggested.
   if (r.cap) return null;
@@ -354,11 +354,11 @@ function profitAt(r: RecipeRow, crafts: number, rules: SuggestRules): { profit: 
 
 /**
  * "✨ Sugerir": few dishes cooked in big batches. Each candidate gets its market-limited crafts,
- * raised to `rules.minDishes` dishes when set, and must still make a profit at that quantity
+ * raised to `rules.minCrafts` crafts when set, and must still make a profit at that quantity
  * (with `rules.ctx`, ingredients cost the average of the listings that many crafts need).
  * The `limit` with the highest batch profit (profit × crafts, ties to more crafts) win. With a gold
  * budget (copper), each dish gets its full batch in that order; a dish the money left cannot pay
- * for at least `minBatch` crafts and `minDishes` dishes is skipped (the next one is tried).
+ * for at least `minBatch` and `minCrafts` crafts is skipped (the next one is tried).
  */
 export function suggest(
   rows: RecipeRow[],
@@ -368,11 +368,11 @@ export function suggest(
   rules: SuggestRules = {}
 ): Map<number, number> {
   const min = Math.max(1, minBatch);
-  const minDishes = Math.max(0, rules.minDishes ?? 0);
-  const enough = (r: RecipeRow, crafts: number) => crafts >= min && crafts * r.dishes >= minDishes - 1e-9;
+  const minCrafts = Math.max(0, Math.floor(rules.minCrafts ?? 0));
+  const enough = (_r: RecipeRow, crafts: number) => crafts >= min && crafts >= minCrafts;
   const ranked: { r: RecipeRow; crafts: number; profit: number; perCraft: number }[] = [];
   for (const r of suggestCandidates(rows, rules)) {
-    const crafts = plannedCrafts(r, minDishes, rules.settings);
+    const crafts = plannedCrafts(r, minCrafts, rules.settings);
     if (crafts === null || !enough(r, crafts)) continue;
     const at = profitAt(r, crafts, rules);
     if (!at || at.profit <= 0) continue;

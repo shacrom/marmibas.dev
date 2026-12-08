@@ -323,7 +323,7 @@ function renderHeader(): void {
         ${numField('talent', 'Talento %', 'Legado Maestro cocinero: 10 % por rango de sacar un plato extra', state.talent, 'min="0" max="50" step="10"')}
         ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
         ${numField('maxPerDish', 'Máx. recetas/plato', 'Vacío = límite automático: ventas del mercado × Cuota, o tu ritmo de ventas (Libro de Subasta)', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
-        ${numField('minDishes', 'Platos mín.', '✨ Sugerir propone al menos estos platos de cada uno, y solo si siguen dejando beneficio a esa cantidad', state.minDishes, 'min="1" max="100000" step="1"')}
+        ${numField('minCrafts', 'Recetas mín.', '✨ Sugerir propone al menos estas recetas de cada plato (con el talento dan más platos), y solo si siguen dejando beneficio a esa cantidad', state.minCrafts, 'min="1" max="100000" step="1"')}
         ${numField('minSoldPerDay', 'Ventas mín./día', '✨ Sugerir no propone platos que se vendan menos que esto al día', state.minSoldPerDay, 'min="0" max="1000000" step="1"')}
         ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
@@ -995,7 +995,7 @@ function applySynced(d: SyncedData): void {
 function suggestPlan(): Map<number, number> {
   const budget = state.budgetGold === null ? null : Math.round(state.budgetGold * 10000);
   return suggest(rowsCache, SUGGEST_DISHES, budget, 1, {
-    minDishes: state.minDishes,
+    minCrafts: state.minCrafts,
     minSoldPerDay: state.minSoldPerDay,
     ctx: priceContext(),
     fee: settings().fee,
@@ -1134,7 +1134,7 @@ function numberInput(id: string, value: string): void {
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   if (id === 'talent') state.talent = clamp(v, 0, 50);
   if (id === 'share') state.sharePercent = clamp(v, 1, 100);
-  if (id === 'minDishes') state.minDishes = clamp(Math.floor(v), 1, 100000);
+  if (id === 'minCrafts') state.minCrafts = clamp(Math.floor(v), 1, 100000);
   if (id === 'minSoldPerDay') state.minSoldPerDay = clamp(Math.floor(v), 0, 1_000_000);
   if (id === 'ovenMinutes') state.ovenMinutes = clamp(v, 1, 60);
   if (id === 'secondsPerCraft') state.secondsPerCraft = clamp(v, 0.5, 10);
@@ -1167,7 +1167,7 @@ function bind(): void {
       const budget = state.budgetGold === null ? '' : ` (máx. ${num(state.budgetGold, 2)} oro)`;
       flash = picks.size
         ? `Sugeridas ${picks.size} recetas${budget}`
-        : `Nada que sugerir: ningún plato que sepas se vende ${num(state.minSoldPerDay)} o más al día y deja beneficio haciendo ${num(state.minDishes)} platos${budget}`;
+        : `Nada que sugerir: ningún plato que sepas se vende ${num(state.minSoldPerDay)} o más al día y deja beneficio haciendo ${num(state.minCrafts)} recetas${budget}`;
       persist();
       renderAll();
     } else if (t.id === 'showAll') {
