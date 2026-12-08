@@ -37,4 +37,12 @@ describe('loadState', () => {
     storage.data.set('cocina-forever:v1', JSON.stringify({ maxPerDish: 50 }));
     expect(loadState().maxPerDish).toBe(50);
   });
+
+  it('falls back to the default sort when the stored key was the removed Existencias column', () => {
+    const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ sort: { key: 'days', dir: 1 } }) });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    expect(loadState().sort).toEqual({ key: 'profit', dir: -1 });
+    storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'name', dir: 1 } }));
+    expect(loadState().sort).toEqual({ key: 'name', dir: 1 });
+  });
 });
