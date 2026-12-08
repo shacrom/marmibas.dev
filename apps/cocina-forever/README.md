@@ -37,6 +37,11 @@ re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.l
 characters, the one in the character selector is read. `Auctionator.lua` is only detected for
 now (price reading pending). Firefox, Safari and mobile keep drag-and-drop only.
 
+## Tutorial
+
+The header's **❓ Cómo se usa** button opens a six-step `<dialog>`. It opens by itself on the
+first visit; closing it stores `cocina-forever:tutorial-seen` in `localStorage`.
+
 ## Environment
 
 | Variable      | Required | Purpose                                                        |

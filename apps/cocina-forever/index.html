@@ -18,8 +18,26 @@
         <h1>🍲 Cocina Forever</h1>
         <p class="sub">Qué cocinar en WoW Forever para vender en la subasta</p>
       </div>
-      <div id="source" class="source" aria-live="polite"></div>
+      <div class="top-right">
+        <button id="helpOpen" class="btn" type="button">❓ Cómo se usa</button>
+        <div id="source" class="source" aria-live="polite"></div>
+      </div>
     </header>
+    <dialog id="help" class="help" aria-labelledby="helpTitle">
+      <div class="help-card">
+        <form method="dialog"><button class="help-close" aria-label="Cerrar">✕</button></form>
+        <h2 id="helpTitle">❓ Cómo se usa</h2>
+        <ol class="help-steps">
+          <li>🧩 Instala <b>CraftProfit</b> y <b>Bagnon</b>. Abre tu ventana de cocina.</li>
+          <li>💾 Escribe <b>/reload</b> para guardar tus datos.</li>
+          <li>🔄 <b>Actualizar</b> → elige tu carpeta <b>WTF</b> (Chrome/Edge). O arrastra los <b>.lua</b>.</li>
+          <li>⚙️ Elige Personaje, Región, Reinos y Subasta.</li>
+          <li>✨ <b>Sugerir</b> o escribe cuántas en «Hacer».</li>
+          <li>📋 <b>Copiar para Auctionator</b> y compra.</li>
+        </ol>
+        <p class="help-foot">🔒 Tus archivos no salen de tu navegador.</p>
+      </div>
+    </dialog>
     <section id="controls" class="controls" aria-label="Ajustes"></section>
     <main class="layout">
       <section id="recipes" class="panel recipes" aria-label="Recetas"></section>

@@ -38,6 +38,7 @@ import {
   type SortKey,
   type UiState,
 } from './ui/store.js';
+import { safeLocalStorage, setupTutorial } from './ui/tutorial.js';
 import { ensureRead, folderAccessSupported, loadFolder, pickFolder, saveFolder, type FolderHandle } from './ui/folder.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -737,6 +738,7 @@ function bind(): void {
 // ---------------------------------------------------------------- start
 
 bind();
+setupTutorial($('#help') as HTMLDialogElement, $('#helpOpen'), safeLocalStorage());
 renderAll();
 void restoreFolder();
 void fetchData();
