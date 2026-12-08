@@ -352,6 +352,20 @@ export function totalProfit(profit: number | null, crafts: number): number | nul
   return profit * n;
 }
 
+/**
+ * «Hacer» for every listed recipe at once: sets `crafts` on each product, or clears them when
+ * `crafts` is 0. Other recipes in the plan are left as they were.
+ */
+export function fillPlan(plan: Record<string, number>, products: Iterable<number>, crafts: number): Record<string, number> {
+  const n = Math.max(0, Math.floor(crafts || 0));
+  const next = { ...plan };
+  for (const p of products) {
+    if (n > 0) next[String(p)] = n;
+    else delete next[String(p)];
+  }
+  return next;
+}
+
 /** «Ganancia estimada (marcadas)»: sum of the row totals of the ticked recipes in the plan. */
 export function tickedProfit(
   rows: Pick<RecipeRow, 'product' | 'profit'>[],
