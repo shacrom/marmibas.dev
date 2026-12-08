@@ -2,10 +2,8 @@ import './style.css';
 import { auctionatorList } from './core/auctionator.js';
 import {
   buildRows,
-  dishesPerCraft,
   feeFor,
   OVEN_ITEM_ID,
-  recipeCost,
   shoppingList,
   stockLevel,
   suggest,
@@ -28,12 +26,12 @@ import {
   type ListName,
 } from './core/libro.js';
 import { limitText, salesPaces } from './core/limit.js';
+import { buildPriceContext, cookingIds as sharedCookingIds, cookingProducts } from './core/plan.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml } from './core/money.js';
 import { parseCraftProfit } from './core/savedvars.js';
-import { binaryString, mergeScanPrices, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
+import { binaryString, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
-import { estimateVendorPrices } from './core/vendor.js';
 import {
   allCharacters,
   discoverWtf,
@@ -130,17 +128,15 @@ function settings(): Settings {
 }
 
 function priceContext(): PriceContext {
-  const vendor = { ...estimateVendorPrices(STATIC_DATA.items), ...state.vendorOverrides };
-  const merged = mergeScanPrices(data?.prices ?? {}, activeScan().items, data?.updated ?? 0);
-  priceSources = merged.sources;
-  const ctx: PriceContext = { prices: merged.prices, vendor };
-  // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.
-  const craftCost: Record<string, number> = {};
-  for (const r of data?.recipes ?? []) {
-    const c = recipeCost(r.reagents, ctx);
-    if (c.complete) craftCost[r.product] = c.cost / dishesPerCraft(r.qty, r.qty, 0);
-  }
-  ctx.craftCost = craftCost;
+  const { ctx, sources } = buildPriceContext({
+    prices: data?.prices ?? {},
+    updated: data?.updated ?? 0,
+    recipes: data?.recipes ?? [],
+    scanItems: activeScan().items,
+    staticItems: STATIC_DATA.items,
+    vendorOverrides: state.vendorOverrides,
+  });
+  priceSources = sources;
   return ctx;
 }
 
@@ -160,15 +156,8 @@ function sourceTag(id: number, outlier = false): string {
     : '<span class="src src-umbral" title="Precio de Umbral Market">Umbral</span>';
 }
 
-/** Item ids worth keeping from Auctionator.lua: every cooking product, reagent and the oven. */
 function cookingIds(): Set<number> {
-  const ids = new Set<number>(Object.keys(STATIC_DATA.items).map(Number));
-  ids.add(OVEN_ITEM_ID);
-  for (const r of data?.recipes ?? []) {
-    ids.add(r.product);
-    for (const [id] of r.reagents) ids.add(id);
-  }
-  return ids;
+  return sharedCookingIds(data?.recipes ?? [], STATIC_DATA);
 }
 
 function plan(): Map<number, number> {
@@ -772,10 +761,7 @@ function ingest(file: ReadFile): string {
   if (/\.json$/i.test(name) && text.includes('libroDeSubasta')) return ingestLibro(importLibroBackup(text), 'Copia del historial');
   if (text.includes('CraftProfitCharDB')) {
     const recipes = parseCraftProfit(text);
-    const cooking = new Set([
-      ...(data?.recipes ?? []).map((r) => r.product),
-      ...Object.keys(STATIC_DATA.sources).map(Number),
-    ]);
+    const cooking = cookingProducts(data?.recipes ?? [], STATIC_DATA);
     const known = recipes.filter((r) => cooking.has(r.product));
     if (file.character) state.character = file.character;
     state.known[state.character] = known.map((r) => ({ product: r.product, min: r.min, max: r.max }));

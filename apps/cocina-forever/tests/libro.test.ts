@@ -144,3 +144,34 @@ describe('sale time', () => {
     expect(libro.ventas[1]).not.toHaveProperty('tventa');
   });
 });
+
+describe('uid', () => {
+  const sale = (uid: string | null, t = 100) =>
+    `{ ["pj"] = "Ana-X", ["t"] = ${t}, ["nombre"] = "Pan", ["cant"] = 2, ["bruto"] = 100, ["comision"] = 5, ["neto"] = 95${
+      uid ? `, ["uid"] = "${uid}"` : ''
+    } }`;
+  const file = (...sales: string[]) => `LibroDeSubastaDB = { ["ventas"] = { ${sales.join(', ')} } }`;
+
+  it('reads the uid of an entry', () => {
+    expect(parseLibro(file(sale('Ana-X:100:1'))).ventas[0]?.uid).toBe('Ana-X:100:1');
+  });
+
+  it('keeps two sales with the same fields but different uids', () => {
+    const libro = parseLibro(file(sale('Ana-X:100:1'), sale('Ana-X:100:2')));
+    expect(libro.ventas).toHaveLength(2);
+    const again = mergeLibro(libro, parseLibro(file(sale('Ana-X:100:2'), sale('Ana-X:100:3'))));
+    expect(again.libro.ventas).toHaveLength(3);
+    expect(again.added.ventas).toBe(1);
+  });
+
+  it('a known uid is never added twice, even if other fields changed', () => {
+    const stored = parseLibro(file(sale('Ana-X:100:1')));
+    const changed = parseLibro(file(sale('Ana-X:100:1', 105)));
+    expect(mergeLibro(stored, changed).added.ventas).toBe(0);
+  });
+
+  it('an entry stored without uid matches the same entry now carrying one', () => {
+    const stored = parseLibro(file(sale(null)));
+    expect(mergeLibro(stored, parseLibro(file(sale('Ana-X:100:1')))).added.ventas).toBe(0);
+  });
+});

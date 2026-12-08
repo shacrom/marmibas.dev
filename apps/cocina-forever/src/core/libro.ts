@@ -15,6 +15,8 @@ export interface Compra {
   tipo?: string;
   t: number;
   pj: string;
+  /** Unique id the addon gives each entry (newer versions only). */
+  uid?: string;
 }
 
 export interface Publicada {
@@ -26,6 +28,8 @@ export interface Publicada {
   duracion?: number;
   t: number;
   pj: string;
+  /** Unique id the addon gives each entry (newer versions only). */
+  uid?: string;
 }
 
 export interface Venta {
@@ -41,6 +45,8 @@ export interface Venta {
   tventa?: number;
   t: number;
   pj: string;
+  /** Unique id the addon gives each entry (newer versions only). */
+  uid?: string;
 }
 
 /** Caducada or cancelada: an auction that came back unsold. */
@@ -50,6 +56,8 @@ export interface Devuelta {
   cant: number;
   t: number;
   pj: string;
+  /** Unique id the addon gives each entry (newer versions only). */
+  uid?: string;
 }
 
 export interface Fabricada {
@@ -62,6 +70,8 @@ export interface Fabricada {
   reactivos: [number, number][];
   t: number;
   pj: string;
+  /** Unique id the addon gives each entry (newer versions only). */
+  uid?: string;
 }
 
 export interface Personaje {
@@ -130,8 +140,9 @@ function id(r: Row): number | undefined {
   return v !== undefined && v > 0 ? v : undefined;
 }
 
-function base(r: Row): { t: number; pj: string } {
-  return { t: num(r.t) ?? 0, pj: str(r.pj) ?? '' };
+function base(r: Row): { t: number; pj: string; uid?: string } {
+  const uid = str(r.uid);
+  return uid ? { t: num(r.t) ?? 0, pj: str(r.pj) ?? '', uid } : { t: num(r.t) ?? 0, pj: str(r.pj) ?? '' };
 }
 
 function rows(v: LuaValue | undefined): Row[] {
@@ -234,22 +245,40 @@ export interface MergeResult {
 }
 
 /**
- * Union of the stored history and a new import. Keys are counted as a multiset: identical
- * entries inside one file are kept, and importing the same file again adds nothing.
+ * Union of the stored history and a new import. An entry with a `uid` is new only when that
+ * uid is unknown and no stored entry without uid has the same key (older imports). Entries
+ * without uid use the key as a multiset: identical entries inside one file are kept, and
+ * importing the same file again adds nothing.
  */
 export function mergeLibro(stored: Libro, incoming: Libro): MergeResult {
   const libro = emptyLibro();
   const added = Object.fromEntries(LIST_NAMES.map((l) => [l, 0])) as Record<ListName, number>;
+  const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
   for (const list of LIST_NAMES) {
     const have = new Map<string, number>();
-    for (const e of stored[list]) have.set(entryKey(list, e), (have.get(entryKey(list, e)) ?? 0) + 1);
+    const haveNoUid = new Map<string, number>();
+    const uids = new Set<string>();
+    for (const e of stored[list]) {
+      const key = entryKey(list, e);
+      bump(have, key);
+      if (e.uid) uids.add(e.uid);
+      else bump(haveNoUid, key);
+    }
     const seen = new Map<string, number>();
     const merged = [...stored[list]] as LibroLists[typeof list];
     for (const e of incoming[list]) {
       const key = entryKey(list, e);
-      const n = (seen.get(key) ?? 0) + 1;
-      seen.set(key, n);
-      if (n > (have.get(key) ?? 0)) {
+      let fresh: boolean;
+      if (e.uid) {
+        const legacy = haveNoUid.get(key) ?? 0;
+        if (legacy > 0) haveNoUid.set(key, legacy - 1);
+        fresh = !uids.has(e.uid) && legacy === 0;
+        uids.add(e.uid);
+      } else {
+        bump(seen, key);
+        fresh = (seen.get(key) ?? 0) > (have.get(key) ?? 0);
+      }
+      if (fresh) {
         (merged as unknown[]).push(e);
         added[list]++;
       }
