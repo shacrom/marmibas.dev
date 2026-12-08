@@ -20,6 +20,7 @@ import {
   tickedPlan,
   tickedProfit,
   totalProfit,
+  fillPlan,
   unitPrice,
   type PriceContext,
 } from '../src/core/calc.js';
@@ -287,5 +288,20 @@ describe('Ganancia total', () => {
     // 3 is planned but not ticked; 5 is ticked but not planned; 4 has no profit.
     expect(tickedProfit(rows, plan, [1, 2, 4, 5])).toBe(10000 - 1000);
     expect(tickedProfit(rows, plan, [])).toBe(0);
+  });
+});
+
+describe('fillPlan («Hacer» para todas)', () => {
+  it('pone la misma cantidad en todas las recetas dadas y respeta las demás', () => {
+    expect(fillPlan({ '1': 5, '9': 3 }, [1, 2], 100)).toEqual({ '1': 100, '2': 100, '9': 3 });
+  });
+  it('redondea hacia abajo y con 0 vacía solo esas recetas', () => {
+    expect(fillPlan({}, [4], 7.9)).toEqual({ '4': 7 });
+    expect(fillPlan({ '1': 5, '2': 6, '9': 3 }, [1, 2], 0)).toEqual({ '9': 3 });
+  });
+  it('no cambia el plan original', () => {
+    const plan = { '1': 5 };
+    fillPlan(plan, [1], 50);
+    expect(plan).toEqual({ '1': 5 });
   });
 });

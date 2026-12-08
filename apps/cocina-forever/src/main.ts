@@ -13,6 +13,7 @@ import {
   tickedPlan,
   tickedProfit,
   totalProfit,
+  fillPlan,
   type PriceContext,
   type RecipeRow,
   type Settings,
@@ -434,6 +435,9 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
   }
 }
 
+/** «Hacer» header box: a number there is copied to every recipe the table shows (0 clears them). */
+const MAKE_ALL_INPUT = `<input id="makeAll" class="make make-all" type="number" min="0" step="1" inputmode="numeric" placeholder="Todas" title="Escribe un número y pulsa Enter: se pone en «Hacer» de todas las recetas que se ven (0 las vacía)" aria-label="Poner la misma cantidad en «Hacer» de todas las recetas que se ven">`;
+
 const COLUMNS: [SortKey, string, string][] = [
   ['make', 'Hacer', 'num'],
   ['name', 'Plato', ''],
@@ -474,10 +478,15 @@ function syncTotals(product?: number): void {
   if (foot) foot.outerHTML = tickedTotalFoot();
 }
 
-function renderTable(): void {
-  const rows = computeRows()
+/** The rows the table shows with the current filters (unsorted). */
+function visibleRows(): RecipeRow[] {
+  return computeRows()
     .filter((r) => !state.onlyKnown || r.known)
-    .filter((r) => !state.hideLosing || (r.profit ?? 0) > 0)
+    .filter((r) => !state.hideLosing || (r.profit ?? 0) > 0);
+}
+
+function renderTable(): void {
+  const rows = visibleRows()
     .sort((a, b) => {
       const va = sortValue(a, state.sort.key);
       const vb = sortValue(b, state.sort.key);
@@ -487,7 +496,7 @@ function renderTable(): void {
 
   const head = COLUMNS.map(([key, label, cls]) => {
     const active = state.sort.key === key;
-    return `<th class="${cls} sortable ${active ? 'active' : ''}" data-sort="${key}" ${key === 'name' ? 'colspan="2"' : ''} aria-sort="${active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}">${label}${active ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : ''}</th>`;
+    return `<th class="${cls} sortable ${active ? 'active' : ''}" data-sort="${key}" ${key === 'name' ? 'colspan="2"' : ''} aria-sort="${active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}">${label}${active ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : ''}${key === 'make' ? MAKE_ALL_INPUT : ''}</th>`;
   }).join('');
   const tickHead = `<th class="center tick-col"><input id="tickAll" class="tick" type="checkbox" aria-label="Marcar todas las recetas con «Hacer» para la lista de la compra, o quitar todas las marcas"></th>`;
   const ticked = tickedFor(state);
@@ -1183,6 +1192,7 @@ function bind(): void {
   }
 
   $('#recipes').addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).id === 'makeAll') return;
     const th = (e.target as HTMLElement).closest('th[data-sort]') as HTMLElement | null;
     if (!th) return;
     const key = th.dataset.sort as SortKey;
@@ -1192,7 +1202,7 @@ function bind(): void {
   });
   $('#recipes').addEventListener('input', (e) => {
     const t = e.target as HTMLInputElement;
-    if (!t.classList.contains('make')) return;
+    if (!t.classList.contains('make') || t.id === 'makeAll') return;
     const v = Math.max(0, Math.floor(Number(t.value) || 0));
     if (v > 0) state.plan[t.dataset.product as string] = v;
     else delete state.plan[t.dataset.product as string];
@@ -1204,6 +1214,14 @@ function bind(): void {
   });
   $('#recipes').addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
+    if (t.id === 'makeAll') {
+      if (t.value.trim() === '') return;
+      state.plan = fillPlan(state.plan, visibleRows().map((r) => r.product), Number(t.value));
+      persist();
+      renderTable();
+      renderShopping();
+      return;
+    }
     if (!t.classList.contains('tick')) return;
     if (t.id === 'tickAll') {
       // Tick every recipe with «Hacer» > 0, or clear every mark.

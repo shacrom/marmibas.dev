@@ -414,6 +414,12 @@ input.make {
   text-align: right;
 }
 
+input.make-all {
+  display: block;
+  margin: 4px 0 0 auto;
+  font-weight: 400;
+}
+
 .yes {
   color: var(--pos);
 }
