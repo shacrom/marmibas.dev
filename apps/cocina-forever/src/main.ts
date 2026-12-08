@@ -2,6 +2,7 @@ import './style.css';
 import { auctionatorList } from './core/auctionator.js';
 import {
   buildRows,
+  dishesPerCraft,
   feeFor,
   OVEN_ITEM_ID,
   shoppingList,
@@ -23,6 +24,7 @@ import {
 } from './core/libro.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext } from './core/plan.js';
+import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml } from './core/money.js';
 import { pickRealm, type PriceSource } from './core/scan.js';
@@ -671,6 +673,67 @@ function renderStats(): void {
     }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}</p>`;
 }
 
+function profitOptions(o: StatsOptions): ProfitOptions {
+  const recipes = new Map((data?.recipes ?? []).map((r) => [r.product, r]));
+  return {
+    pj: o.pj,
+    from: o.from,
+    defaultFee: feeFor(state.faction),
+    marketPrice: o.marketPrice,
+    recipeOf: (id) => {
+      const r = recipes.get(id);
+      return r ? { reagents: r.reagents, dishesPerCraft: dishesPerCraft(r.qty, r.qty, state.talent) } : undefined;
+    },
+    appNames: o.appNames,
+    nameOf: o.nameOf,
+  };
+}
+
+function pct(v: number | null): string {
+  return v === null ? '—' : `<span class="${v < 0 ? 'neg' : ''}">${num(v * 100, 0)} %</span>`;
+}
+
+/** Ranking chart and table of dishes by realized profit. */
+function profitRanking(report: ProfitReport): string {
+  const ds = report.dishes;
+  const chart = barChart(ds.map((d) => ({ label: d.name, value: d.profit })));
+  const est = (flag: boolean, why: string) => (flag ? `<span class="est" title="${esc(why)}">*</span>` : '');
+  const rows = ds
+    .map(
+      (d, i) => `<tr>
+      <td class="num muted">${i + 1}</td>
+      <td class="name">${icon(d.id)} <a class="item" href="${esc(itemUrl(d.id))}" target="_blank" rel="noopener">${esc(d.name)}</a></td>
+      <td class="num">${num(d.units)}</td>
+      <td class="num">${money(d.netIncome)}</td>
+      <td class="num">${money(d.fees)}${est(d.feesEstimated, 'Comisión no registrada: calculada con el % de tu subasta')}</td>
+      <td class="num">${money(d.materialCost)}${est(d.materialsEstimated, 'Incluye materiales no comprados (precio de mercado o vendedor) o cantidades de la receta')}</td>
+      <td class="num">${d.lostDeposits ? money(d.lostDeposits) : '—'}</td>
+      <td class="num"><b>${signed(d.profit)}</b></td>
+      <td class="num">${pct(d.margin)}</td>
+    </tr>`
+    )
+    .join('');
+  const table = ds.length
+    ? `<div class="table-wrap"><table class="grid stats-table">
+      <thead><tr><th class="num">#</th><th>Plato</th><th class="num">Vendidos</th><th class="num">Ingreso neto</th><th class="num">Comisiones</th><th class="num">Materiales</th><th class="num">Dep. perdidos</th><th class="num">Beneficio</th><th class="num">Margen</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`
+    : '';
+  const skipped = [
+    report.unresolvedSales ? `${report.unresolvedSales} ventas sin objeto identificable` : '',
+    report.otherSales ? `${report.otherSales} ventas de objetos que no son platos` : '',
+  ].filter(Boolean);
+  const note = `<p class="muted small">Ingreso neto = precio de venta − comisión de la subasta (la registrada por el addon; si falta, ${esc(
+    feeLabel()
+  )}). Materiales = coste por plato × vendidos, con lo que pagaste en tus compras; lo no comprado (stock propio, vendedor) va a precio de mercado o vendedor actual y se marca con *. Si una receta no se fabricó o no guardó reactivos, se usan los de la receta. Se restan los depósitos de subastas caducadas o canceladas. Margen = beneficio / precio de venta. Las ventas sin id se identifican por el nombre.${
+    skipped.length ? ` No se cuentan: ${skipped.join(' · ')}.` : ''
+  }</p>`;
+  return `${chart}${table}${note}`;
+}
+
+function feeLabel(): string {
+  return state.faction === 'neutral' ? '15 % de Blackwater' : '5 % de la subasta de facción';
+}
+
 function renderCharts(): void {
   const el = $('#tab-graficos');
   if (!libroSize(libro)) {
@@ -681,7 +744,6 @@ function renderCharts(): void {
   const s = computeStats(libro, o);
   const t = s.totals;
   const card = (title: string, body: string) => `<section class="chart-card"><h3>${esc(title)}</h3>${body}</section>`;
-  const byProfit = s.dishes.map((d) => ({ label: d.name, value: d.profit }));
   const perDish = s.dishes
     .filter((d) => d.profitPerDish !== null)
     .map((d) => ({ label: d.name, value: d.profitPerDish as number, compare: d.estimatedPerDish }))
@@ -700,8 +762,8 @@ function renderCharts(): void {
       )
     : emptyChart('Sin datos en este periodo.');
   el.innerHTML = `<h2>📈 Gráficos</h2>${statsToolbar()}
+    ${card('Platos más rentables (beneficio real)', profitRanking(dishProfits(libro, profitOptions(o))))}
     <div class="charts">
-      ${card('Beneficio real por plato', barChart(byProfit))}
       ${card('Beneficio por día', dailyChart(dailyProfit(libro, o)))}
       ${card('Beneficio por plato vs. vendidos', scatterChart(scatter))}
       ${card('Ingresos, coste y pérdidas', totals)}

@@ -1090,3 +1090,12 @@ body:not([data-tab='recetas']) .controls .recipe-only {
 .login-form .err:empty {
   display: none;
 }
+
+.est {
+  color: var(--gold-soft);
+  cursor: help;
+}
+
+#tab-graficos > .chart-card {
+  margin-bottom: 12px;
+}
