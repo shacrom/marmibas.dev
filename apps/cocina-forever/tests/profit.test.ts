@@ -20,6 +20,7 @@ function options(over: Partial<ProfitOptions> = {}): ProfitOptions {
     recipeOf: (id) => (id === STEW ? STEW_RECIPE : undefined),
     appNames: new Map(),
     nameOf: (id) => `#${id}`,
+    isDish: (id) => id === STEW || id === 555,
     ...over,
   };
 }
@@ -141,5 +142,23 @@ describe('dishProfits', () => {
     expect(dishProfits(l, options()).dishes.map((d) => d.id)).toEqual([OTHER, STEW]);
     expect(dishProfits(l, options({ pj: PJ })).dishes.map((d) => d.id)).toEqual([STEW]);
     expect(dishProfits(l, options({ from: 6 })).dishes.map((d) => d.id)).toEqual([STEW]);
+  });
+});
+
+describe('dishProfits with non-dish sales', () => {
+  it('leaves crafted non-cooking items out even when they appear in fabricadas', () => {
+    const BAG = 9000;
+    const report = dishProfits(
+      libro({
+        fabricadas: [{ id: BAG, cant: 1, reactivos: [[FISH, 1]], t: 1, pj: PJ }],
+        ventas: [
+          { id: BAG, nombre: 'Mochila de oficial', cant: 1, bruto: 90000, comision: 4500, t: 2, pj: PJ },
+          { id: STEW, cant: 1, bruto: 1000, comision: 50, t: 3, pj: PJ },
+        ],
+      }),
+      options()
+    );
+    expect(report.dishes.map((d) => d.id)).toEqual([STEW]);
+    expect(report.otherSales).toBe(1);
   });
 });

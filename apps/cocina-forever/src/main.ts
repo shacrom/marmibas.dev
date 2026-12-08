@@ -23,7 +23,7 @@ import {
   type Libro,
 } from './core/libro.js';
 import { limitText, salesPaces } from './core/limit.js';
-import { buildPriceContext } from './core/plan.js';
+import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml } from './core/money.js';
@@ -589,7 +589,18 @@ function statsOptions(): StatsOptions {
     appNames: appNameIndex(STATIC_DATA.items),
     estimated,
     nameOf: (id) => nameOf(id).es,
+    isDish: dishTest(),
   };
+}
+
+/** Cooking dishes only: products of the cooking recipes the app knows. */
+function dishTest(): (id: number) => boolean {
+  const products = cookingProducts(data?.recipes ?? [], STATIC_DATA);
+  return (id) => products.has(id);
+}
+
+function nonDishNote(n: number): string {
+  return n ? ` ${n} ventas que no son de cocina no se cuentan.` : '';
 }
 
 function statsToolbar(): string {
@@ -670,7 +681,7 @@ function renderStats(): void {
     }
     <p class="muted small">Apuntes: ${c.ventas} ventas · ${c.publicadas} publicadas · ${c.compras} compras · ${c.fabricadas} fabricadas · ${c.devueltas} devueltas${
       s.unmatchedReturns ? ` · ${s.unmatchedReturns} devueltas sin publicación previa` : ''
-    }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}</p>`;
+    }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}${nonDishNote(s.nonDishSales)}</p>`;
 }
 
 function profitOptions(o: StatsOptions): ProfitOptions {
@@ -686,6 +697,7 @@ function profitOptions(o: StatsOptions): ProfitOptions {
     },
     appNames: o.appNames,
     nameOf: o.nameOf,
+    isDish: o.isDish,
   };
 }
 
@@ -720,7 +732,7 @@ function profitRanking(report: ProfitReport): string {
     : '';
   const skipped = [
     report.unresolvedSales ? `${report.unresolvedSales} ventas sin objeto identificable` : '',
-    report.otherSales ? `${report.otherSales} ventas de objetos que no son platos` : '',
+    report.otherSales ? `${report.otherSales} ventas que no son de cocina` : '',
   ].filter(Boolean);
   const note = `<p class="muted small">Ingreso neto = precio de venta − comisión de la subasta (la registrada por el addon; si falta, ${esc(
     feeLabel()
@@ -766,7 +778,7 @@ function renderCharts(): void {
     <div class="charts">
       ${card('Beneficio por día', dailyChart(dailyProfit(libro, o)))}
       ${card('Beneficio por plato vs. vendidos', scatterChart(scatter))}
-      ${card('Ingresos, coste y pérdidas', totals)}
+      ${card('Ingresos, coste y pérdidas', `${totals}${s.nonDishSales ? `<p class="muted small">${nonDishNote(s.nonDishSales).trim()}</p>` : ''}`)}
       ${card('Real vs. estimado (por plato)', barChart(perDish, { valueLabel: 'Real', compareLabel: 'Estimado' }))}
     </div>`;
 }
