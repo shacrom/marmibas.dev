@@ -85,6 +85,29 @@ On clients with `C_EncodingUtil` even the current realm is written as CBOR at lo
 is read as bytes and CBOR strings are decoded (`src/core/scan.ts`). Unknown: whether the WoW
 Forever client has `C_EncodingUtil`, and how its SavedVariables writer escapes binary bytes.
 
+## Libro de Subasta (real profit)
+
+The owner's own addon writes `WTF/Account/<account>/SavedVariables/LibroDeSubasta.lua`
+(`LibroDeSubastaDB`: `compras`, `publicadas`, `ventas`, `caducadas`, `canceladas`, `fabricadas`,
+`nombres`, `personajes`; copper, unix seconds, any key may be missing). It is read by
+**🔄 Actualizar** or drag-and-drop with the same Lua reader (`src/core/libro.ts`), never uploaded.
+
+- History: every import is merged into IndexedDB (`cocina-forever` / key `libro-de-subasta`).
+  Merge key: `list + pj + t + id + cant + (total|neto|unidad)` (name when id is missing),
+  counted as a multiset, so the same file twice adds nothing and an emptied file
+  (`/libro borrar confirmar`) removes nothing. **⬇ Copia JSON** downloads the merged history;
+  dropping that JSON back merges it. **🗑 Borrar historial** asks for confirmation.
+- Missing ids are resolved through the file's `nombres`, then the app's Spanish names.
+- **📊 Estadísticas** (`#estadisticas`, `src/core/stats.ts`), filtered by character and period:
+  income = bruto − comision; material cost = weighted average of all purchases (never-bought
+  materials at 0 or the current market price); cost per dish = Σ reagent cost of all crafts of
+  that dish / Σ dishes produced (crafts with `cant` 0 skipped); lost deposit = deposito ×
+  returned / listed of the latest earlier listing of the same id and character; profit =
+  income − cost − lost deposits, next to the app's estimate. Measured talent = average of
+  `cant − (min+max)/2` over crafts with `cant > 0`; **Usar este talento** sets the Talento field.
+- **📈 Gráficos** (`#graficos`, `src/ui/charts.ts`, plain HTML/SVG, no library): profit by dish,
+  profit per day (top 5 + Otros), profit per dish vs units sold, totals, real vs estimated.
+
 ## Tutorial
 
 The header's **❓ Cómo se usa** button opens a six-step `<dialog>`. It opens by itself on the
@@ -101,7 +124,7 @@ first visit; closing it stores `cocina-forever:tutorial-seen` in `localStorage`.
 ```sh
 npm install
 npm run dev        # Vite + local /api handlers against the live Umbral API
-npm test           # Lua reader, parsers, Auctionator scan, WTF discovery, calculations, export, refresh
+npm test           # Lua reader, parsers, Auctionator scan, Libro de Subasta merge and stats, charts, WTF discovery, calculations, export, refresh
 npm run typecheck
 npm run build
 ```

@@ -13,7 +13,21 @@ import {
   type RecipeRow,
   type Settings,
   type ShoppingList,
+  unitPrice,
 } from './core/calc.js';
+import {
+  appNameIndex,
+  emptyLibro,
+  exportLibro,
+  importLibroBackup,
+  LIST_NAMES,
+  libroSize,
+  mergeLibro,
+  parseLibro,
+  type Libro,
+  type ListName,
+} from './core/libro.js';
+import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { formatMoney } from './core/money.js';
 import { parseBagBrother, parseCraftProfit } from './core/savedvars.js';
 import { binaryString, mergeScanPrices, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
@@ -44,6 +58,8 @@ import {
 } from './ui/store.js';
 import { safeLocalStorage, setupTutorial } from './ui/tutorial.js';
 import { ensureRead, folderAccessSupported, loadFolder, pickFolder, saveFolder, type FolderHandle } from './ui/folder.js';
+import { barChart, dailyChart, emptyChart, scatterChart } from './ui/charts.js';
+import { clearHistory, downloadText, loadHistory, saveHistory } from './ui/history.js';
 
 const REFRESH_MS = 5 * 60 * 1000;
 const ICON_URL = 'https://wow.zamimg.com/images/wow/icons/large/';
@@ -64,6 +80,12 @@ let folderCharacters: string[] = [];
 let scan: StoredScan | null = loadScan();
 /** Item id -> where its auction price came from, refreshed by priceContext(). */
 let priceSources: Record<string, PriceSource> = {};
+/** Merged «Libro de Subasta» history (IndexedDB). */
+let libro: Libro = emptyLibro();
+let libroLoaded = false;
+let confirmClear = false;
+type Tab = 'recetas' | 'estadisticas' | 'graficos';
+let tab: Tab = 'recetas';
 /** File name -> last-modified time of the last read. */
 const readTimes = new Map<string, number>();
 
@@ -280,8 +302,8 @@ function renderHeader(): void {
     <div class="ctl-group files">
       ${renderFolder()}
       <label class="drop" id="drop">
-        <input id="files" type="file" accept=".lua,text/plain" multiple hidden>
-        <span>📂 Arrastra aquí <b>CraftProfit.lua</b>, <b>BagBrother.lua</b> y/o <b>Auctionator.lua</b> (o pulsa para elegir)</span>
+        <input id="files" type="file" accept=".lua,.json,text/plain,application/json" multiple hidden>
+        <span>📂 Arrastra aquí <b>CraftProfit.lua</b>, <b>BagBrother.lua</b>, <b>Auctionator.lua</b> y/o <b>LibroDeSubasta.lua</b> (o pulsa para elegir)</span>
         <small>Se leen en tu navegador; no se suben a ningún sitio.</small>
       </label>
       <div class="file-status">
@@ -289,6 +311,7 @@ function renderHeader(): void {
         <span>${bagsOwner ? `✔ Bolsas y banco de ${esc(bagsOwner.owner)}` : state.bags.length ? 'ℹ Elige un personaje de BagBrother para restar lo que llevas' : 'ℹ Sin BagBrother.lua: no se resta lo que ya tienes'}</span>
         ${readTimes.size ? `<span>🕒 Leído: ${[...readTimes].map(([n, t]) => `${esc(n)} ${esc(fileTime(t))}`).join(' · ')}</span>` : ''}
         ${scan ? `<span>✔ Escaneo de Auctionator del ${esc(fileTime(scan.fileTime * 1000))}</span>` : ''}
+        ${libroSize(libro) ? `<span>✔ Libro de Subasta: ${libroSize(libro)} apuntes</span>` : ''}
         ${flash ? `<span class="flash">${esc(flash)}</span>` : ''}
       </div>
     </div>`;
@@ -531,6 +554,165 @@ function renderAll(): void {
   renderSource();
   renderTable();
   renderShopping();
+  renderTabs();
+}
+
+// ---------------------------------------------------------------- render: stats and charts
+
+function tabFromHash(): Tab {
+  const h = location.hash.replace('#', '');
+  return h === 'estadisticas' || h === 'graficos' ? h : 'recetas';
+}
+
+function renderTabs(): void {
+  document.body.dataset.tab = tab;
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('#tabs a')) {
+    a.classList.toggle('active', a.dataset.tab === tab);
+    if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
+  $('#tab-recetas').hidden = tab !== 'recetas';
+  $('#tab-estadisticas').hidden = tab !== 'estadisticas';
+  $('#tab-graficos').hidden = tab !== 'graficos';
+  if (tab === 'estadisticas') renderStats();
+  if (tab === 'graficos') renderCharts();
+}
+
+function statsOptions(): StatsOptions {
+  const ctx = priceContext();
+  const estimated = new Map<number, number>();
+  for (const r of rowsCache) if (r.profit !== null && r.dishes > 0) estimated.set(r.product, r.profit / r.dishes);
+  const days = state.statsRange === 'all' ? 0 : Number(state.statsRange);
+  return {
+    pj: state.statsPj || null,
+    from: days ? Math.floor(Date.now() / 1000) - days * 86400 : 0,
+    materials: state.statsMaterials,
+    marketPrice: (id) => unitPrice(id, ctx)?.price,
+    appNames: appNameIndex(STATIC_DATA.items),
+    estimated,
+    nameOf: (id) => nameOf(id).es,
+  };
+}
+
+function statsToolbar(): string {
+  const pjs = libroCharacters(libro);
+  const opt = (v: string, text: string, current: string) =>
+    `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(text)}</option>`;
+  const clear = confirmClear
+    ? `<span class="confirm">¿Borrar todo el historial? <button id="libroClearYes" class="btn btn-danger" type="button">Sí, borrar</button><button id="libroClearNo" class="btn" type="button">Cancelar</button></span>`
+    : '<button id="libroClear" class="btn" type="button">🗑 Borrar historial</button>';
+  return `<div class="stats-bar">
+    <label>Personaje<select id="statsPj">${opt('', 'Todos', state.statsPj)}${pjs.map((p) => opt(p, p, state.statsPj)).join('')}</select></label>
+    <label>Periodo<select id="statsRange">${opt('7', '7 días', state.statsRange)}${opt('30', '30 días', state.statsRange)}${opt('all', 'Todo', state.statsRange)}</select></label>
+    <label title="Materiales que nunca has comprado en la subasta">Sin comprar<select id="statsMaterials">${opt('zero', 'coste 0', state.statsMaterials)}${opt('market', 'precio de mercado', state.statsMaterials)}</select></label>
+    <span class="stats-actions">
+      <button id="libroExport" class="btn" type="button" ${libroSize(libro) ? '' : 'disabled'}>⬇ Copia JSON</button>
+      ${libroSize(libro) ? clear : ''}
+    </span>
+  </div>`;
+}
+
+function libroEmpty(): string {
+  return `<p class="chart-empty">${
+    libroLoaded ? 'Aún no hay datos del Libro de Subasta. Pulsa 🔄 Actualizar o arrastra <b>LibroDeSubasta.lua</b>.' : 'Cargando historial…'
+  }</p>`;
+}
+
+function money(c: number | null): string {
+  return c === null ? '—' : formatMoney(c);
+}
+
+function signed(c: number | null): string {
+  if (c === null) return '—';
+  return `<span class="${c < 0 ? 'neg' : c > 0 ? 'pos' : ''}">${esc(formatMoney(c))}</span>`;
+}
+
+function renderStats(): void {
+  const el = $('#tab-estadisticas');
+  if (!libroSize(libro)) {
+    el.innerHTML = `<h2>📊 Estadísticas</h2>${statsToolbar()}${libroEmpty()}`;
+    return;
+  }
+  const s: Stats = computeStats(libro, statsOptions());
+  const t = s.totals;
+  const c = s.counts;
+  const talent =
+    s.talent.average === null
+      ? '<p class="muted">Talento medido: sin recetas fabricadas todavía.</p>'
+      : `<p>Talento medido: <b>${num(s.talent.average * 100, 0)} %</b> <small class="muted">(${s.talent.samples} recetas)</small>
+         <button id="useTalent" class="btn" type="button" data-talent="${Math.round(Math.min(50, Math.max(0, s.talent.average * 100)))}">Usar este talento</button></p>`;
+  const rows = s.dishes
+    .map(
+      (d) => `<tr>
+      <td class="name">${d.id ? `${icon(d.id)} <a class="item" href="${esc(itemUrl(d.id))}" target="_blank" rel="noopener">${esc(d.name)}</a>` : esc(d.name)}</td>
+      <td class="num">${num(d.units)}</td>
+      <td class="num">${money(d.income)}</td>
+      <td class="num" title="${d.costPerDish === null ? 'Sin recetas fabricadas con cantidad leída' : d.unboughtMaterials ? 'Incluye materiales que no has comprado' : ''}">${money(d.costPerDish)}${d.unboughtMaterials ? '*' : ''}</td>
+      <td class="num">${d.lostDeposits ? money(d.lostDeposits) : '—'}</td>
+      <td class="num">${signed(d.profit)}</td>
+      <td class="num"><b>${signed(d.profitPerDish)}</b></td>
+      <td class="num muted">${money(d.estimatedPerDish)}</td>
+    </tr>`
+    )
+    .join('');
+  el.innerHTML = `<h2>📊 Estadísticas</h2>${statsToolbar()}
+    <div class="totals">
+      <div><span>Ingresos</span><b>${money(t.income)}</b></div>
+      <div><span>Coste</span><b>${money(t.cost)}</b></div>
+      <div><span>Depósitos perdidos</span><b>${money(t.lostDeposits)}</b></div>
+      <div class="total-profit"><span>Beneficio</span><b>${signed(t.profit)}</b></div>
+    </div>
+    ${talent}
+    ${
+      s.dishes.length
+        ? `<div class="table-wrap"><table class="grid stats-table">
+      <thead><tr><th>Plato</th><th class="num">Vendidos</th><th class="num">Ingresos</th><th class="num">Coste/plato</th><th class="num">Dep. perdidos</th><th class="num">Beneficio</th><th class="num">Real/plato</th><th class="num">Estimado/plato</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`
+        : '<p class="chart-empty">Sin ventas en este periodo.</p>'
+    }
+    <p class="muted small">Apuntes: ${c.ventas} ventas · ${c.publicadas} publicadas · ${c.compras} compras · ${c.fabricadas} fabricadas · ${c.devueltas} devueltas${
+      s.unmatchedReturns ? ` · ${s.unmatchedReturns} devueltas sin publicación previa` : ''
+    }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}</p>`;
+}
+
+function renderCharts(): void {
+  const el = $('#tab-graficos');
+  if (!libroSize(libro)) {
+    el.innerHTML = `<h2>📈 Gráficos</h2>${statsToolbar()}${libroEmpty()}`;
+    return;
+  }
+  const o = statsOptions();
+  const s = computeStats(libro, o);
+  const t = s.totals;
+  const fmt = (c: number) => formatMoney(c);
+  const card = (title: string, body: string) => `<section class="chart-card"><h3>${esc(title)}</h3>${body}</section>`;
+  const byProfit = s.dishes.map((d) => ({ label: d.name, value: d.profit }));
+  const perDish = s.dishes
+    .filter((d) => d.profitPerDish !== null)
+    .map((d) => ({ label: d.name, value: d.profitPerDish as number, compare: d.estimatedPerDish }))
+    .sort((a, b) => b.value - a.value);
+  const scatter = s.dishes
+    .filter((d) => d.units > 0 && d.profitPerDish !== null)
+    .map((d) => ({ label: d.name, x: d.units, y: d.profitPerDish as number, size: d.profit }));
+  const totals = t.income || t.cost || t.lostDeposits
+    ? barChart(
+        [
+          { label: 'Ingresos', value: t.income },
+          { label: 'Coste', value: -t.cost },
+          { label: 'Depósitos perdidos', value: -t.lostDeposits },
+          { label: 'Beneficio', value: t.profit },
+        ],
+        fmt
+      )
+    : emptyChart('Sin datos en este periodo.');
+  el.innerHTML = `<h2>📈 Gráficos</h2>${statsToolbar()}
+    <div class="charts">
+      ${card('Beneficio real por plato', barChart(byProfit, fmt))}
+      ${card('Beneficio por día', dailyChart(dailyProfit(libro, o), fmt))}
+      ${card('Beneficio por plato vs. vendidos', scatterChart(scatter, fmt))}
+      ${card('Ingresos, coste y pérdidas', totals)}
+      ${card('Real vs. estimado (por plato)', barChart(perDish, fmt, { valueLabel: 'Real', compareLabel: 'Estimado' }))}
+    </div>`;
 }
 
 // ---------------------------------------------------------------- files
@@ -547,6 +729,8 @@ interface ReadFile {
 function ingest(file: ReadFile): string {
   const { name, text } = file;
   if (text.includes('AUCTIONATOR_PRICE_DATABASE')) return ingestAuctionator(file);
+  if (text.includes('LibroDeSubastaDB')) return ingestLibro(parseLibro(text), 'Libro de Subasta');
+  if (/\.json$/i.test(name) && text.includes('libroDeSubasta')) return ingestLibro(importLibroBackup(text), 'Copia del historial');
   if (text.includes('CraftProfitCharDB')) {
     const recipes = parseCraftProfit(text);
     const cooking = new Set([
@@ -568,6 +752,30 @@ function ingest(file: ReadFile): string {
     return `BagBrother: ${chars.length} personajes, ${state.bags.length - chars.length} hermandades`;
   }
   return `${name}: no parece CraftProfit.lua ni BagBrother.lua`;
+}
+
+const LIST_LABEL: Record<ListName, string> = {
+  compras: 'compras',
+  publicadas: 'publicadas',
+  ventas: 'ventas',
+  caducadas: 'caducadas',
+  canceladas: 'canceladas',
+  fabricadas: 'fabricadas',
+};
+
+/** Merges a Libro de Subasta file (or backup) into the stored history; nothing is ever removed. */
+function ingestLibro(incoming: Libro, label: string): string {
+  const { libro: merged, added } = mergeLibro(libro, incoming);
+  libro = merged;
+  confirmClear = false;
+  void saveHistory(libro).then((ok) => {
+    if (!ok) {
+      flash = 'No se pudo guardar el historial en este navegador: se perderá al cerrar la página.';
+      renderHeader();
+    }
+  });
+  const news = LIST_NAMES.filter((l) => added[l] > 0).map((l) => `${added[l]} ${LIST_LABEL[l]}`);
+  return `${label}: ${news.length ? `nuevo ${news.join(', ')}` : 'nada nuevo'} (${libroSize(libro)} apuntes guardados)`;
 }
 
 /** Auctionator.lua: keeps the cooking prices of every readable realm/faction. */
@@ -661,6 +869,8 @@ async function refreshFromFolder(change = false): Promise<void> {
     else if (layout.looseCraftProfit) entries.push(readEntry(layout.looseCraftProfit));
     if (account?.bagBrother) entries.push(readEntry(account.bagBrother));
     if (auctionator) entries.push(readEntry(auctionator));
+    const libroFile = account?.libro ?? layout.accounts.find((a) => a.libro)?.libro;
+    if (libroFile) entries.push(readEntry(libroFile));
 
     const extra: string[] = [];
     if (!character && folderCharacters.length > 1) {
@@ -771,6 +981,43 @@ function bind(): void {
     renderAll();
   });
 
+  window.addEventListener('hashchange', () => {
+    tab = tabFromHash();
+    renderTabs();
+  });
+  for (const id of ['#tab-estadisticas', '#tab-graficos']) {
+    $(id).addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      if (t.id === 'statsPj') state.statsPj = t.value;
+      else if (t.id === 'statsRange') state.statsRange = t.value as UiState['statsRange'];
+      else if (t.id === 'statsMaterials') state.statsMaterials = t.value as UiState['statsMaterials'];
+      else return;
+      persist();
+      renderTabs();
+    });
+    $(id).addEventListener('click', (e) => {
+      const t = (e.target as HTMLElement).closest('button');
+      if (!t) return;
+      if (t.id === 'libroExport') {
+        downloadText(`libro-de-subasta-${new Date().toISOString().slice(0, 10)}.json`, exportLibro(libro));
+      } else if (t.id === 'libroClear' || t.id === 'libroClearNo') {
+        confirmClear = t.id === 'libroClear';
+        renderTabs();
+      } else if (t.id === 'libroClearYes') {
+        libro = emptyLibro();
+        confirmClear = false;
+        void clearHistory();
+        flash = 'Historial del Libro de Subasta borrado';
+        renderAll();
+      } else if (t.id === 'useTalent') {
+        state.talent = Number(t.dataset.talent);
+        flash = `Talento puesto a ${state.talent} %`;
+        persist();
+        renderAll();
+      }
+    });
+  }
+
   $('#recipes').addEventListener('click', (e) => {
     const th = (e.target as HTMLElement).closest('th[data-sort]') as HTMLElement | null;
     if (!th) return;
@@ -824,9 +1071,16 @@ function bind(): void {
 
 // ---------------------------------------------------------------- start
 
+tab = tabFromHash();
 bind();
 setupTutorial($('#help') as HTMLDialogElement, $('#helpOpen'), safeLocalStorage());
 renderAll();
 void restoreFolder();
+void loadHistory().then((stored) => {
+  // A file read before the stored history arrived is merged on top of it.
+  libro = mergeLibro(stored, libro).libro;
+  libroLoaded = true;
+  renderAll();
+});
 void fetchData();
 setInterval(() => void fetchData(), REFRESH_MS);
