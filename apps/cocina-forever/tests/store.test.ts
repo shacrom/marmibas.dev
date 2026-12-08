@@ -52,6 +52,8 @@ describe('loadState', () => {
     expect(loadState().sort).toEqual({ key: 'profit', dir: -1 });
     storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'name', dir: 1 } }));
     expect(loadState().sort).toEqual({ key: 'name', dir: 1 });
+    storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'total', dir: -1 } }));
+    expect(loadState().sort).toEqual({ key: 'total', dir: -1 });
   });
 
   it('starts both recipe filters on for a new visitor', () => {

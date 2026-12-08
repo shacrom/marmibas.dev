@@ -18,6 +18,8 @@ import {
   suggest,
   suggestedCrafts,
   tickedPlan,
+  tickedProfit,
+  totalProfit,
   unitPrice,
   type PriceContext,
 } from '../src/core/calc.js';
@@ -254,5 +256,36 @@ describe('rows, suggest and shopping list', () => {
     const empty = shoppingList(rows, tickedPlan(new Map([[100, 0]]), [100]), ctx, DEFAULT_SETTINGS);
     expect(empty.dishes).toEqual([]);
     expect(empty.totals.spend).toBe(0);
+  });
+});
+
+describe('Ganancia total', () => {
+  it('multiplies the profit per craft by the crafts planned', () => {
+    expect(totalProfit(1500, 20)).toBe(30000);
+    expect(totalProfit(-250, 4)).toBe(-1000);
+  });
+
+  it('is empty when nothing is planned or the profit is unknown', () => {
+    expect(totalProfit(1500, 0)).toBeNull();
+    expect(totalProfit(null, 10)).toBeNull();
+  });
+
+  it('sums only the ticked rows with crafts planned, losses included', () => {
+    const rows = [
+      { product: 1, profit: 1000 },
+      { product: 2, profit: -200 },
+      { product: 3, profit: 5000 },
+      { product: 4, profit: null },
+      { product: 5, profit: 700 },
+    ];
+    const plan = new Map([
+      [1, 10],
+      [2, 5],
+      [3, 2],
+      [4, 8],
+    ]);
+    // 3 is planned but not ticked; 5 is ticked but not planned; 4 has no profit.
+    expect(tickedProfit(rows, plan, [1, 2, 4, 5])).toBe(10000 - 1000);
+    expect(tickedProfit(rows, plan, [])).toBe(0);
   });
 });
