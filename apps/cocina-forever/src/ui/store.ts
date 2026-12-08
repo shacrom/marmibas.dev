@@ -1,4 +1,5 @@
 /** Browser state persisted in localStorage. Nothing here ever leaves the browser. */
+import { DEFAULT_MIN_BATCH } from '../core/calc.js';
 import type { ScanRealm } from '../core/scan.js';
 import type { Faction } from '../core/types.js';
 
@@ -21,6 +22,8 @@ export interface UiState {
   sharePercent: number;
   /** Optional manual cap on crafts per dish; null = automatic limit only. */
   maxPerDish: number | null;
+  /** «Tanda mínima»: fewest crafts of a dish ✨ Sugerir proposes (big batches, few dishes). */
+  minBatch: number;
   /** Optional gold budget for ✨ Sugerir (gold); null = no budget. */
   budgetGold: number | null;
   ovenMinutes: number;
@@ -61,6 +64,7 @@ export const DEFAULT_STATE: UiState = {
   talent: 40,
   sharePercent: 10,
   maxPerDish: null,
+  minBatch: DEFAULT_MIN_BATCH,
   budgetGold: null,
   ovenMinutes: 5,
   secondsPerCraft: 3,

@@ -14,6 +14,7 @@ import {
   shoppingList,
   stockDays,
   stockLevel,
+  belowMinBatch,
   suggest,
   suggestedCrafts,
   tickedPlan,
@@ -185,11 +186,45 @@ describe('rows, suggest and shopping list', () => {
     expect(real.find((r) => r.product === 100)?.limit.source).toBe('real');
   });
 
-  it('stops adding crafts once the gold budget is spent, partially filling the last dish', () => {
+  it('gives each dish its full batch within the gold budget and skips dishes it cannot pay a minimum batch for', () => {
     // 100 costs 100 per craft (71 suggested), 200 costs 200 + 30 oven per craft (21 suggested).
-    expect([...suggest(rows, 5, 8000)]).toEqual([[100, 71], [200, 3]]);
-    expect([...suggest(rows, 5, 5000)]).toEqual([[100, 50]]);
-    expect([...suggest(rows, 5, null)]).toEqual([[100, 71], [200, 21]]);
+    expect([...suggest(rows, 3, 12000)]).toEqual([[100, 71], [200, 21]]);
+    // 900 left after 100's batch pays only 3 crafts of 200: skipped, not added as a small batch.
+    expect([...suggest(rows, 3, 8000)]).toEqual([[100, 71]]);
+    // 5000 pays 50 crafts of 100 (still at least the minimum batch); 200 gets nothing.
+    expect([...suggest(rows, 3, 5000)]).toEqual([[100, 50]]);
+    // 1500 pays 15 crafts of 100 (below 20): skipped; 200 then gets 6 (below 20): skipped too.
+    expect([...suggest(rows, 3, 1500)]).toEqual([]);
+    // With a smaller minimum batch the same 15 crafts are enough.
+    expect([...suggest(rows, 3, 1500, 5)]).toEqual([[100, 15]]);
+    // A skipped dish does not stop the next, cheaper one from getting its batch.
+    const base = rows.find((r) => r.product === 100)!;
+    const dear = { ...base, product: 2001, cost: 1000, profit: 5000, suggested: 40 };
+    const cheap = { ...base, product: 2002, cost: 10, profit: 100, suggested: 30 };
+    expect([...suggest([dear, cheap], 3, 10000)]).toEqual([[2002, 30]]);
+    expect([...suggest(rows, 3, null)]).toEqual([[100, 71], [200, 21]]);
+  });
+
+  it('leaves out dishes whose suggested crafts are below the minimum batch', () => {
+    expect([...suggest(rows, 3, null, 21)]).toEqual([[100, 71], [200, 21]]);
+    expect([...suggest(rows, 3, null, 22)]).toEqual([[100, 71]]);
+    expect([...suggest(rows, 3, null, 72)]).toEqual([]);
+    expect(belowMinBatch(rows, 72)).toBe(true);
+    expect(belowMinBatch(rows, 20)).toBe(false);
+    // Nothing worth cooking at all is not a minimum-batch problem.
+    expect(belowMinBatch(rows.filter((r) => r.product === 300), 72)).toBe(false);
+  });
+
+  it('suggests 3 dishes by default, ranked by batch profit with ties going to more crafts', () => {
+    const base = rows.find((r) => r.product === 100)!;
+    const many = [1, 2, 3, 4, 5].map((i) => ({ ...base, product: 1000 + i, profit: 10 * i, suggested: 50 }));
+    // Same batch profit (1000): 1007 makes more crafts, so it ranks first.
+    const tie = [
+      { ...base, product: 1006, profit: 20, suggested: 50 },
+      { ...base, product: 1007, profit: 10, suggested: 100 },
+    ];
+    expect([...suggest(many).keys()]).toEqual([1005, 1004, 1003]);
+    expect([...suggest(tie).keys()]).toEqual([1007, 1006]);
   });
 
   it('buys the full quantity and adds the ovens needed', () => {
