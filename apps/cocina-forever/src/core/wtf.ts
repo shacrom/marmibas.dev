@@ -2,7 +2,7 @@
  * Finds the addon SavedVariables files inside a WoW folder picked with the File System
  * Access API. Works on a minimal handle shape so tests can pass a fake directory tree.
  *
- * Layout: WTF/Account/<account>/SavedVariables/{BagBrother,Auctionator,LibroDeSubasta}.lua
+ * Layout: WTF/Account/<account>/SavedVariables/{Auctionator,LibroDeSubasta}.lua
  *         WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua
  */
 
@@ -28,7 +28,6 @@ export interface CharacterFiles {
 export interface AccountFiles {
   /** Account folder name; empty when a SavedVariables folder was picked directly. */
   account: string;
-  bagBrother?: FileEntry;
   auctionator?: FileEntry;
   libro?: FileEntry;
   characters: CharacterFiles[];
@@ -71,7 +70,6 @@ async function scanAccount(account: DirEntry, entries: (FileEntry | DirEntry)[])
   const saved = findDir(entries, SAVED_VARIABLES);
   if (saved) {
     const files = await children(saved);
-    result.bagBrother = findFile(files, 'BagBrother.lua');
     result.auctionator = findFile(files, 'Auctionator.lua');
     result.libro = findFile(files, 'LibroDeSubasta.lua');
   }
@@ -119,14 +117,13 @@ export async function discoverWtf(root: DirEntry): Promise<WtfLayout> {
 
   if (root.name.toLowerCase() === 'account') return { root: 'accounts', accounts: await scanAccounts(root) };
 
-  const bagBrother = findFile(entries, 'BagBrother.lua');
   const auctionator = findFile(entries, 'Auctionator.lua');
   const libro = findFile(entries, 'LibroDeSubasta.lua');
   const craftProfit = findFile(entries, 'CraftProfit.lua');
-  if (root.name.toLowerCase() === SAVED_VARIABLES || bagBrother || auctionator || libro || craftProfit) {
+  if (root.name.toLowerCase() === SAVED_VARIABLES || auctionator || libro || craftProfit) {
     return {
       root: 'savedvariables',
-      accounts: bagBrother || auctionator || libro ? [{ account: '', bagBrother, auctionator, libro, characters: [] }] : [],
+      accounts: auctionator || libro ? [{ account: '', auctionator, libro, characters: [] }] : [],
       looseCraftProfit: craftProfit,
     };
   }
@@ -155,9 +152,9 @@ export function pickCharacter(layout: WtfLayout, current: string): CharacterFile
   return chars.length === 1 ? (chars[0] ?? null) : null;
 }
 
-/** The account whose BagBrother.lua/Auctionator.lua/LibroDeSubasta.lua go with the chosen character. */
+/** The account whose Auctionator.lua/LibroDeSubasta.lua go with the chosen character. */
 export function pickAccount(layout: WtfLayout, character: CharacterFiles | null): AccountFiles | null {
   if (character) return layout.accounts.find((a) => a.account === character.account) ?? null;
-  const withFiles = layout.accounts.filter((a) => a.bagBrother || a.auctionator || a.libro);
+  const withFiles = layout.accounts.filter((a) => a.auctionator || a.libro);
   return withFiles.length === 1 ? (withFiles[0] ?? null) : null;
 }

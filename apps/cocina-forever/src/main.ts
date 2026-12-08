@@ -29,7 +29,7 @@ import {
 } from './core/libro.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { formatMoney } from './core/money.js';
-import { parseBagBrother, parseCraftProfit } from './core/savedvars.js';
+import { parseCraftProfit } from './core/savedvars.js';
 import { binaryString, mergeScanPrices, parseAuctionator, pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
 import { estimateVendorPrices } from './core/vendor.js';
@@ -170,11 +170,6 @@ function cookingIds(): Set<number> {
   return ids;
 }
 
-function haveCounts(): Record<number, number> {
-  const owner = state.bags.find((b) => !b.isGuild && b.owner === state.character);
-  return owner?.items ?? {};
-}
-
 function plan(): Map<number, number> {
   return new Map(
     Object.entries(state.plan)
@@ -257,8 +252,7 @@ async function fetchData(): Promise<void> {
 // ---------------------------------------------------------------- render: header
 
 function renderHeader(): void {
-  const owners = state.bags.filter((b) => !b.isGuild).map((b) => b.owner);
-  const characters = [...new Set([state.character, ...folderCharacters, ...Object.keys(state.known), ...owners])].filter(Boolean);
+  const characters = [...new Set([state.character, ...folderCharacters, ...Object.keys(state.known)])].filter(Boolean);
   const sets = (data?.sets ?? []).filter((s) => !s.empty && s.ruleset);
   const rulesetOptions = sets.length
     ? sets.map((s) => `<option value="${esc(s.ruleset ?? '')}" ${s.ruleset === state.ruleset ? 'selected' : ''}>${esc(s.label)}</option>`).join('')
@@ -270,7 +264,6 @@ function renderHeader(): void {
   ];
   const knownCount = knownFor(state).size;
   const fromFile = (state.known[state.character]?.length ?? 0) > 0;
-  const bagsOwner = state.bags.find((b) => !b.isGuild && b.owner === state.character);
 
   $('#controls').innerHTML = `
     <div class="ctl-group">
@@ -303,12 +296,11 @@ function renderHeader(): void {
       ${renderFolder()}
       <label class="drop" id="drop">
         <input id="files" type="file" accept=".lua,.json,text/plain,application/json" multiple hidden>
-        <span>📂 Arrastra aquí <b>CraftProfit.lua</b>, <b>BagBrother.lua</b>, <b>Auctionator.lua</b> y/o <b>LibroDeSubasta.lua</b> (o pulsa para elegir)</span>
+        <span>📂 Arrastra aquí <b>CraftProfit.lua</b>, <b>Auctionator.lua</b> y/o <b>LibroDeSubasta.lua</b> (o pulsa para elegir)</span>
         <small>Se leen en tu navegador; no se suben a ningún sitio.</small>
       </label>
       <div class="file-status">
         <span>${fromFile ? '✔' : 'ℹ'} Recetas: ${knownCount} ${fromFile ? 'de CraftProfit.lua' : '(lista inicial; carga CraftProfit.lua para actualizarla)'}</span>
-        <span>${bagsOwner ? `✔ Bolsas y banco de ${esc(bagsOwner.owner)}` : state.bags.length ? 'ℹ Elige un personaje de BagBrother para restar lo que llevas' : 'ℹ Sin BagBrother.lua: no se resta lo que ya tienes'}</span>
         ${readTimes.size ? `<span>🕒 Leído: ${[...readTimes].map(([n, t]) => `${esc(n)} ${esc(fileTime(t))}`).join(' · ')}</span>` : ''}
         ${scan ? `<span>✔ Escaneo de Auctionator del ${esc(fileTime(scan.fileTime * 1000))}</span>` : ''}
         ${libroSize(libro) ? `<span>✔ Libro de Subasta: ${libroSize(libro)} apuntes</span>` : ''}
@@ -488,7 +480,7 @@ function renderShopping(): void {
   }
   const s = settings();
   const ctx = priceContext();
-  const list = shoppingList(rowsCache, p, haveCounts(), ctx, s);
+  const list = shoppingList(rowsCache, p, ctx, s);
   lastList = list;
 
   const dishCards = list.dishes
@@ -503,21 +495,20 @@ function renderShopping(): void {
   const ingredients = [...list.ingredients].sort((a, b) => b.cost - a.cost);
   const ingCards = ingredients
     .map((i) => {
-      const done = i.buy === 0;
       const vendorEditable = i.unit?.where === 'vendor' || state.vendorOverrides[i.id] !== undefined;
-      return `<div class="card ing ${done ? 'done' : ''}">
+      return `<div class="card ing">
         ${icon(i.id, 'lg')}
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
-          <div class="ing-buy">${done ? '✔ Ya lo tienes' : `Comprar <b>${num(i.buy)}</b>`} <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted">${formatMoney(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button> · Tienes ${num(i.have)} de ${num(i.need)}</div>
+          <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
+          <div class="muted">${formatMoney(i.unit?.price)}/u ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
         </div>
-        <div class="ing-cost">${done ? '' : formatMoney(i.cost)}</div>
+        <div class="ing-cost">${formatMoney(i.cost)}</div>
       </div>`;
     })
     .join('');
   const ovenIng = list.ovens.needed
-    ? `<div class="card ing ${list.ovens.buy === 0 ? 'done' : ''}">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">${list.ovens.buy ? `Comprar <b>${list.ovens.buy}</b>` : '✔ Ya lo tienes'} <span class="where-tag w-ah">Subasta</span>${list.ovens.unit !== null ? sourceTag(OVEN_ITEM_ID) : ''}</div><div class="muted">${formatMoney(list.ovens.unit)}/u · Tienes ${list.ovens.have} de ${list.ovens.needed}</div></div><div class="ing-cost">${list.ovens.buy ? formatMoney((list.ovens.unit ?? 0) * list.ovens.buy) : ''}</div></div>`
+    ? `<div class="card ing">${icon(OVEN_ITEM_ID, 'lg')}<div class="ing-body"><div class="ing-name">${itemLink(OVEN_ITEM_ID)}</div><div class="ing-buy">Comprar <b>${list.ovens.buy}</b> <span class="where-tag w-ah">Subasta</span>${list.ovens.unit !== null ? sourceTag(OVEN_ITEM_ID) : ''}</div><div class="muted">${formatMoney(list.ovens.unit)}/u</div></div><div class="ing-cost">${formatMoney((list.ovens.unit ?? 0) * list.ovens.buy)}</div></div>`
     : '';
 
   const t = list.totals;
@@ -742,16 +733,7 @@ function ingest(file: ReadFile): string {
     state.known[state.character] = known.map((r) => ({ product: r.product, min: r.min, max: r.max }));
     return `CraftProfit: ${known.length} recetas de cocina para ${state.character}`;
   }
-  if (text.includes('BrotherBags')) {
-    state.bags = parseBagBrother(text);
-    const chars = state.bags.filter((b) => !b.isGuild);
-    if (!chars.some((c) => c.owner === state.character) && chars[0]) {
-      const knownChar = Object.keys(state.known).find((k) => chars.some((c) => c.owner === k));
-      state.character = knownChar ?? chars[0].owner;
-    }
-    return `BagBrother: ${chars.length} personajes, ${state.bags.length - chars.length} hermandades`;
-  }
-  return `${name}: no parece CraftProfit.lua ni BagBrother.lua`;
+  return `${name}: no parece CraftProfit.lua, Auctionator.lua ni LibroDeSubasta.lua`;
 }
 
 const LIST_LABEL: Record<ListName, string> = {
@@ -867,7 +849,6 @@ async function refreshFromFolder(change = false): Promise<void> {
     const entries: Promise<ReadFile>[] = [];
     if (character) entries.push(readEntry(character.craftProfit, character.character));
     else if (layout.looseCraftProfit) entries.push(readEntry(layout.looseCraftProfit));
-    if (account?.bagBrother) entries.push(readEntry(account.bagBrother));
     if (auctionator) entries.push(readEntry(auctionator));
     const libroFile = account?.libro ?? layout.accounts.find((a) => a.libro)?.libro;
     if (libroFile) entries.push(readEntry(libroFile));
@@ -878,7 +859,6 @@ async function refreshFromFolder(change = false): Promise<void> {
     } else if (!character && !layout.looseCraftProfit) {
       extra.push('No hay CraftProfit.lua en esa carpeta');
     }
-    if (!account?.bagBrother) extra.push('No hay BagBrother.lua en esa carpeta');
     if (entries.length === 0) {
       flash = extra.join(' · ');
       return;

@@ -34,7 +34,6 @@ function dir(name: string, tree: Tree): DirEntry {
 
 const ACCOUNT_1: Tree = {
   SavedVariables: {
-    'BagBrother.lua': 'BrotherBags = {}',
     'Auctionator.lua': 'AUCTIONATOR_SAVEDVARS = {}',
     'LibroDeSubasta.lua': 'LibroDeSubastaDB = {}',
   },
@@ -45,7 +44,7 @@ const ACCOUNT_1: Tree = {
 };
 
 const ACCOUNT_2: Tree = {
-  SavedVariables: { 'BagBrother.lua': 'BrotherBags = {}' },
+  SavedVariables: { 'Auctionator.lua': 'AUCTIONATOR_SAVEDVARS = {}' },
   Stormrage: { Anduin: { SavedVariables: { 'CraftProfit.lua': 'CraftProfitCharDB = {}' } } },
 };
 
@@ -60,10 +59,9 @@ describe('discoverWtf', () => {
       'ACCOUNT1/Blackrock/Thrall',
       'ACCOUNT2/Stormrage/Anduin',
     ]);
-    expect(layout.accounts[0]?.bagBrother?.name).toBe('BagBrother.lua');
     expect(layout.accounts[0]?.auctionator?.name).toBe('Auctionator.lua');
     expect(layout.accounts[0]?.libro?.name).toBe('LibroDeSubasta.lua');
-    expect(layout.accounts[1]?.auctionator).toBeUndefined();
+    expect(layout.accounts[1]?.auctionator?.name).toBe('Auctionator.lua');
     expect(layout.accounts[1]?.libro).toBeUndefined();
   });
 
@@ -84,13 +82,12 @@ describe('discoverWtf', () => {
     expect(layout.root).toBe('account');
     expect(layout.accounts).toHaveLength(1);
     expect(allCharacters(layout).map((c) => c.character)).toEqual(['Thrall']);
-    expect(layout.accounts[0]?.bagBrother).toBeDefined();
+    expect(layout.accounts[0]?.auctionator).toBeDefined();
   });
 
   it('accepts an account SavedVariables folder', async () => {
     const layout = await discoverWtf(dir('SavedVariables', ACCOUNT_1.SavedVariables as Tree));
     expect(layout.root).toBe('savedvariables');
-    expect(layout.accounts[0]?.bagBrother?.name).toBe('BagBrother.lua');
     expect(layout.accounts[0]?.auctionator?.name).toBe('Auctionator.lua');
     expect(layout.accounts[0]?.libro?.name).toBe('LibroDeSubasta.lua');
     expect(layout.looseCraftProfit).toBeUndefined();
@@ -114,14 +111,14 @@ describe('discoverWtf', () => {
       dir('wtf', {
         account: {
           acc: {
-            savedvariables: { 'bagbrother.lua': '' },
+            savedvariables: { 'auctionator.lua': '' },
             Realm: { Hero: { savedVariables: { 'craftprofit.lua': '' } } },
           },
         },
       })
     );
     expect(allCharacters(layout).map((c) => c.character)).toEqual(['Hero']);
-    expect(layout.accounts[0]?.bagBrother).toBeDefined();
+    expect(layout.accounts[0]?.auctionator).toBeDefined();
   });
 
   it('rejects an unrelated folder with a Spanish message', async () => {
@@ -148,11 +145,11 @@ describe('pickCharacter / pickAccount', () => {
     const layout = await discoverWtf(dir('ACCOUNT1', ACCOUNT_1));
     const char = pickCharacter(layout, 'Mi personaje');
     expect(char?.character).toBe('Thrall');
-    expect(pickAccount(layout, char)?.bagBrother).toBeDefined();
+    expect(pickAccount(layout, char)?.auctionator).toBeDefined();
   });
 
   it('uses the only account with files when no character is chosen', async () => {
     const layout = await discoverWtf(dir('SavedVariables', ACCOUNT_1.SavedVariables as Tree));
-    expect(pickAccount(layout, pickCharacter(layout, 'x'))?.bagBrother).toBeDefined();
+    expect(pickAccount(layout, pickCharacter(layout, 'x'))?.auctionator).toBeDefined();
   });
 });

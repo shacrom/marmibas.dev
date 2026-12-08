@@ -26,13 +26,14 @@ and the Iron Oven station from wow.gg. The server resolves any id missing from i
 
 ## Player files
 
-`CraftProfit.lua` (known recipes) and `BagBrother.lua` (bags and bank) are read in the
-browser with a small Lua table reader and kept in `localStorage`. They are never uploaded.
+`CraftProfit.lua` (known recipes) is read in the browser with a small Lua table reader and
+kept in `localStorage`. It is never uploaded. The shopping list always shows the full
+quantity to buy; bag contents are not read.
 
 In Chrome and Edge (desktop) the owner can grant read access to the WoW `WTF` folder once
 (File System Access API). The directory handle is kept in IndexedDB, and **🔄 Actualizar**
-re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua` and
-`WTF/Account/<account>/SavedVariables/BagBrother.lua` after a `/reload`. The install folder,
+re-reads `WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua` after a
+`/reload`. The install folder,
 `WTF/Account`, an account folder or a `SavedVariables` folder are accepted too. With several
 characters, the one in the character selector is read. Firefox, Safari and mobile keep
 drag-and-drop only.
