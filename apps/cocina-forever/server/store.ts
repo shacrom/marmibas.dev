@@ -69,18 +69,22 @@ export function emptyState(): SyncedState {
 
 export class StoreConflict extends Error {}
 
-export interface StateStore {
-  read(): Promise<{ state: SyncedState; etag: string | null }>;
+/** One JSON document with compare-and-swap writes (ETag). */
+export interface DocStore<T> {
+  read(): Promise<{ state: T; etag: string | null }>;
   /** Writes when the stored ETag is still `etag` (null = must not exist); else StoreConflict. */
-  write(state: SyncedState, etag: string | null): Promise<string>;
+  write(state: T, etag: string | null): Promise<string>;
 }
 
-/** Read-modify-write with retries on concurrent writes. */
-export async function updateState<T>(
-  store: StateStore,
-  change: (state: SyncedState) => T,
-  attempts = 4
-): Promise<{ state: SyncedState; result: T }> {
+export type StateStore = DocStore<SyncedState>;
+
+/** Read-modify-write with retries on concurrent writes (atomic per document). */
+export async function updateDoc<T, R>(
+  store: DocStore<T>,
+  change: (state: T) => R,
+  attempts = 4,
+  backoffMs = 0
+): Promise<{ state: T; result: R }> {
   for (let i = 0; ; i++) {
     const { state, etag } = await store.read();
     const result = change(state);
@@ -89,19 +93,24 @@ export async function updateState<T>(
       return { state, result };
     } catch (err) {
       if (!(err instanceof StoreConflict) || i + 1 >= attempts) throw err;
+      if (backoffMs) await new Promise((r) => setTimeout(r, backoffMs * (1 + Math.random()) * (i + 1)));
     }
   }
 }
 
-export function memoryStore(initial: SyncedState | null = null): StateStore & { writes: number } {
+export function updateState<R>(store: StateStore, change: (state: SyncedState) => R, attempts = 4) {
+  return updateDoc(store, change, attempts);
+}
+
+export function memoryDoc<T>(empty: () => T, initial: T | null = null): DocStore<T> & { writes: number } {
   let doc: string | null = initial ? JSON.stringify(initial) : null;
   let version = initial ? 1 : 0;
   const store = {
     writes: 0,
     async read() {
-      return { state: doc ? (JSON.parse(doc) as SyncedState) : emptyState(), etag: doc ? `v${version}` : null };
+      return { state: doc ? (JSON.parse(doc) as T) : empty(), etag: doc ? `v${version}` : null };
     },
-    async write(state: SyncedState, etag: string | null) {
+    async write(state: T, etag: string | null) {
       const current = doc ? `v${version}` : null;
       if (current !== etag) throw new StoreConflict('etag mismatch');
       doc = JSON.stringify(state);
@@ -113,6 +122,10 @@ export function memoryStore(initial: SyncedState | null = null): StateStore & { 
   return store;
 }
 
+export function memoryStore(initial: SyncedState | null = null) {
+  return memoryDoc(emptyState, initial);
+}
+
 const PATHNAME = 'sync/state.json';
 
 /** Blob reads may return a weak ETag (`W/"…"`, compressed transfer); writes need the strong one. */
@@ -120,15 +133,15 @@ export function strongEtag(etag: string): string {
   return etag.replace(/^W\//, '');
 }
 
-export function blobStore(pathname = PATHNAME): StateStore {
+/** A private JSON document in Vercel Blob; `ifMatch` makes every write a compare-and-swap. */
+export function blobDoc<T extends object>(pathname: string, empty: () => T): DocStore<T> {
   return {
     async read() {
       const { get } = await import('@vercel/blob');
       const res = await get(pathname, { access: 'private', useCache: false });
-      if (!res || res.statusCode !== 200) return { state: emptyState(), etag: null };
-      const text = await new Response(res.stream).text();
-      const parsed = JSON.parse(text) as SyncedState;
-      return { state: { ...emptyState(), ...parsed }, etag: strongEtag(res.blob.etag) };
+      if (!res || res.statusCode !== 200) return { state: empty(), etag: null };
+      const parsed = JSON.parse(await new Response(res.stream).text()) as T;
+      return { state: { ...empty(), ...parsed }, etag: strongEtag(res.blob.etag) };
     },
     async write(state, etag) {
       const { put, BlobPreconditionFailedError, BlobError } = await import('@vercel/blob');
@@ -148,6 +161,10 @@ export function blobStore(pathname = PATHNAME): StateStore {
       }
     },
   };
+}
+
+export function blobStore(pathname = PATHNAME): StateStore {
+  return blobDoc(pathname, emptyState);
 }
 
 let defaultStore: StateStore | null = null;

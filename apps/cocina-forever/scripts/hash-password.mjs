@@ -21,7 +21,7 @@ function askHidden(question) {
   return new Promise((resolve) => {
     const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: true });
     rl._writeToOutput = (s) => {
-      if (s.includes(question)) process.stdout.write(s);
+      if (s.includes(question)) process.stdout.write(question);
     };
     rl.question(question, (answer) => {
       rl.close();

@@ -20,27 +20,28 @@ import {
   type AuthEnv,
 } from './auth.js';
 import { BodyTooLarge, clientIp, error, json, mediaType, readBody } from './http.js';
-import { loginBlocked, recordFailure, recordSuccess, type CounterStore } from './ratelimit.js';
+import { clearAttempts, emptyLimits, reserveAttempt, type LimitStore } from './ratelimit.js';
 import { parseSettings, SettingsError } from './settings.js';
-import { updateState, type StateStore, type SyncedState } from './store.js';
+import { memoryDoc, StoreConflict, updateState, type StateStore, type SyncedState } from './store.js';
 import { applyUpload, MAX_BODY_BYTES, parseUpload, UploadError } from './sync.js';
 
 export interface Deps {
   env: () => AuthEnv;
   store: () => StateStore;
-  counters: CounterStore;
+  limits: () => LimitStore;
   now: () => number;
   recipes: () => Promise<Recipe[]>;
   staticData: StaticData;
 }
 
 export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
+  const limits = memoryDoc(emptyLimits);
   return {
     env: () => ({}),
     store: () => {
       throw new Error('no store');
     },
-    counters: { get: async () => null, set: async () => undefined },
+    limits: () => limits,
     now: () => Math.floor(Date.now() / 1000),
     recipes: async () => [],
     staticData: STATIC_DATA,
@@ -113,8 +114,6 @@ export async function login(request: Request, deps: Deps): Promise<Response> {
   const now = deps.now();
   const ip = clientIp(request);
   try {
-    const wait = await loginBlocked(deps.counters, ip, now);
-    if (wait > 0) return error('Demasiados intentos. Prueba más tarde.', 429, { 'Retry-After': String(wait) });
     const raw = await readJson(request);
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new UploadError('expected an object');
     const body = raw as Record<string, unknown>;
@@ -125,13 +124,19 @@ export async function login(request: Request, deps: Deps): Promise<Response> {
       throw new UploadError('user and password required');
     }
     const env = deps.env();
+    // The attempt is reserved (shared, atomic) before the password is checked.
+    let wait: number;
+    try {
+      wait = await reserveAttempt(deps.limits(), ip, now);
+    } catch (err) {
+      if (!(err instanceof StoreConflict)) throw err;
+      wait = 5;
+    }
+    if (wait > 0) return error('Demasiados intentos. Prueba más tarde.', 429, { 'Retry-After': String(wait) });
     const result = checkLogin(user, password, env);
     if (result === 'unconfigured') return error('El acceso no está configurado en el servidor.', 503);
-    if (result === 'bad') {
-      await recordFailure(deps.counters, ip, now);
-      return error('Usuario o contraseña incorrectos', 401);
-    }
-    await recordSuccess(deps.counters, ip, now);
+    if (result === 'bad') return error('Usuario o contraseña incorrectos', 401);
+    await clearAttempts(deps.limits(), ip, now);
     return json({ user: env.user }, 200, { 'Set-Cookie': sessionCookie(createSession(env.user ?? '', env, now)) });
   } catch (err) {
     return failure(err, 'login');

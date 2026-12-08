@@ -34,12 +34,27 @@ export async function writeJson(file, value) {
   await rename(tmp, file);
 }
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** The server URL must be https (plain http only for localhost), so the token never travels in clear. */
+export function checkServer(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`Servidor no válido: ${url}`);
+  }
+  if (u.protocol === 'https:' || (u.protocol === 'http:' && LOCAL_HOSTS.has(u.hostname))) return u.origin;
+  throw new Error(`El servidor debe usar https:// (http solo para localhost): ${url}`);
+}
+
 export async function loadConfig(dir = configDir()) {
   const config = await readJson(join(dir, 'config.json'), null);
   if (!config) throw new Error(`Falta ${join(dir, 'config.json')}. Ejecuta: node cocina-sync.mjs setup`);
   for (const key of ['wtf', 'server', 'token']) {
     if (typeof config[key] !== 'string' || !config[key]) throw new Error(`config.json: falta "${key}"`);
   }
+  checkServer(config.server);
   return config;
 }
 

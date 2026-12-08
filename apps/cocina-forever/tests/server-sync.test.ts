@@ -11,7 +11,7 @@ const TOKEN = 'k'.repeat(43);
 const DAY0 = Date.UTC(2020, 0, 1) / 1000;
 const env: AuthEnv = {
   user: 'owner',
-  passwordHash: hashPassword('una-clave-larga', Buffer.alloc(16, 1), { N: 1024, r: 8, p: 1 }),
+  passwordHash: hashPassword('una-clave-larga', Buffer.alloc(16, 1), { N: 2 ** 14, r: 8, p: 1 }),
   sessionSecret: 'z'.repeat(40),
   syncToken: TOKEN,
 };
@@ -20,12 +20,10 @@ const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, imp
 const b64 = (data: Buffer | string) => Buffer.from(data).toString('base64');
 
 function deps(store: StateStore = memoryStore(), extra: Partial<Deps> = {}): Deps {
-  const m = new Map<string, { count: number; reset: number }>();
   return defaultDeps({
     env: () => env,
     store: () => store,
     now: () => NOW,
-    counters: { get: async (k) => m.get(k) ?? null, set: async (k, v) => void m.set(k, v) },
     ...extra,
   });
 }
@@ -68,6 +66,8 @@ describe('POST /api/sync auth and validation', () => {
     expect((await syncUpload(upload({ ...files(libro('x')), extra: 1 }), d)).status).toBe(400);
     expect((await syncUpload(upload(files({ ...libro('x'), path: '/etc' })), d)).status).toBe(400);
     expect((await syncUpload(upload(files({ ...libro('x'), kind: 'bagbrother' })), d)).status).toBe(400);
+    const proto = { kind: 'craftprofit', account: 'ACC', realm: 'R', character: '__proto__', mtime: NOW - 5, data: b64('x') };
+    expect((await syncUpload(upload(files(proto)), d)).status).toBe(400);
     expect((await syncUpload(upload(files(libro('x')), { type: 'text/plain' }), d)).status).toBe(415);
     const big = new Request('https://wow.test/api/sync', {
       method: 'POST',
@@ -183,7 +183,7 @@ describe('owner session routes', () => {
     return (res.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
   }
 
-  it('bad password → 401, unknown field → 400, 6th failure → 429', async () => {
+  it('bad password → 401, unknown field → 400, 6th attempt → 429 even with the right password', async () => {
     const d = deps();
     expect((await login(loginReq({ user: 'owner', password: 'mala' }), d)).status).toBe(401);
     expect((await login(loginReq({ user: 'owner', password: 'x', admin: true }), d)).status).toBe(400);

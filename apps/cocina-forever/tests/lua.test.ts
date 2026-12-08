@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LuaParseError, parseLua } from '../src/core/lua.js';
+import { LuaParseError, MAX_TABLE_DEPTH, parseLua } from '../src/core/lua.js';
 
 describe('parseLua', () => {
   it('reads strings, numbers, booleans, nil and nested tables', () => {
@@ -30,5 +30,14 @@ describe('parseLua', () => {
   it('rejects code it does not understand', () => {
     expect(() => parseLua('X = os.exit()')).toThrow(LuaParseError);
     expect(() => parseLua('X = { 1, 2')).toThrow(LuaParseError);
+  });
+});
+
+describe('nesting limit', () => {
+  it('accepts deep-enough tables and refuses absurd nesting with a clear error', () => {
+    const nested = (n: number) => `X = ${'{'.repeat(n)}${'}'.repeat(n)}`;
+    expect(() => parseLua(nested(MAX_TABLE_DEPTH))).not.toThrow();
+    expect(() => parseLua(nested(MAX_TABLE_DEPTH + 1))).toThrow(LuaParseError);
+    expect(() => parseLua(nested(200_000))).toThrow(/anidadas demasiado profundas/);
   });
 });

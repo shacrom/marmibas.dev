@@ -56,8 +56,10 @@ function object(v: unknown, what: string, allowed: string[]): Record<string, unk
   return v as Record<string, unknown>;
 }
 
+const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+
 function name(v: unknown, what: string): string {
-  if (typeof v !== 'string' || !NAME.test(v)) throw new UploadError(`${what}: invalid`);
+  if (typeof v !== 'string' || !NAME.test(v) || RESERVED.has(v)) throw new UploadError(`${what}: invalid`);
   return v;
 }
 
