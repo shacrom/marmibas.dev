@@ -1,5 +1,6 @@
 /** Browser state persisted in localStorage. Nothing here ever leaves the browser. */
 import type { BagOwner } from '../core/savedvars.js';
+import type { ScanRealm } from '../core/scan.js';
 import type { Faction } from '../core/types.js';
 
 export interface KnownEntry {
@@ -107,4 +108,34 @@ export function knownFor(state: UiState): Map<number, { min: number; max: number
   const loaded = state.known[state.character];
   if (loaded && loaded.length > 0) return new Map(loaded.map((k) => [k.product, { min: k.min, max: k.max }]));
   return new Map(DEFAULT_KNOWN_PRODUCTS.map((id) => [id, { min: 0, max: 0 }]));
+}
+
+/** The last Auctionator scan read, trimmed to cooking-relevant item ids. */
+export interface StoredScan {
+  fileTime: number;
+  realms: ScanRealm[];
+  unreadable: string[];
+  /** Realm key the owner picked when several matched. */
+  chosen: string | null;
+}
+
+const SCAN_KEY = 'cocina-forever:scan';
+
+export function loadScan(): StoredScan | null {
+  try {
+    const raw = localStorage.getItem(SCAN_KEY);
+    const scan = raw ? (JSON.parse(raw) as StoredScan) : null;
+    return scan && Array.isArray(scan.realms) ? scan : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveScan(scan: StoredScan | null): void {
+  try {
+    if (scan) localStorage.setItem(SCAN_KEY, JSON.stringify(scan));
+    else localStorage.removeItem(SCAN_KEY);
+  } catch {
+    // Ignore.
+  }
 }

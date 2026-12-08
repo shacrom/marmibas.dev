@@ -9,7 +9,7 @@
 export interface FileEntry {
   kind: 'file';
   name: string;
-  getFile(): Promise<{ lastModified: number; text(): Promise<string> }>;
+  getFile(): Promise<{ lastModified: number; text(): Promise<string>; arrayBuffer?(): Promise<ArrayBuffer> }>;
 }
 
 export interface DirEntry {
