@@ -162,6 +162,14 @@ on the page to use them. Without logging in the page works exactly as before (lo
 - Storage: one private JSON document in Vercel Blob (`sync/state.json`, store
   `cocina-forever-sync`), written with ETag optimistic concurrency (`server/store.ts`). One owner
   and a few uploads a day do not need a database.
+- Price history (`server/history.ts`): one private Blob document per UTC day
+  (`history/YYYY-MM-DD.json`, `{ version: 1, day, readings: [...] }`). `/api/refresh` appends one
+  `umbral` reading per warm house when a new dump appears (`house`, `updated`, and per cooking item
+  `[minBuyout, quantity, soldPerDay, avgSale]`); `/api/sync` appends one `scan` reading per
+  Auctionator realm when a newer scan arrives (`[price, quantity|null]`). Appends use ETag
+  compare-and-swap; the same house + `updated` or realm + scan time is skipped. No extra Umbral
+  requests, and a history failure is only logged. Umbral forbids republishing raw data, so no
+  endpoint returns raw history; future endpoints may only return derived values.
 - Login (`server/auth.ts`): one user, `COCINA_USER` + `COCINA_PASSWORD_HASH` (scrypt), compared in
   constant time; signed `cf_session` cookie (httpOnly, Secure, SameSite=Lax, 30 days) keyed with
   `COCINA_SESSION_SECRET` and the password hash, so changing the password logs everyone out.
