@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { planner, PLANNER_OVERHEAD } from '../src/core/planner.js';
+import { MARKET_SHARE } from '../src/core/calc.js';
 import type { PriceContext, RecipeRow, SuggestRules } from '../src/core/calc.js';
 
 function row(product: number, over: Partial<RecipeRow> = {}): RecipeRow {
@@ -26,12 +27,12 @@ describe('planner', () => {
   });
   it('stops at two days of sales', () => {
     const p = planner([row(1, { soldPerDay: 100 })], { budget: null, hours: 2, rules });
-    expect(p.crafts.get(1)).toBe(200);
+    expect(p.crafts.get(1)).toBe(Math.floor(2 * 100 * MARKET_SHARE));
     expect(p.limitedBy).toBe('mercado');
   });
   it('subtracts dishes already owned from the two day market cap', () => {
-    const p = planner([row(1, { soldPerDay: 100 })], { budget: null, hours: 2, rules, owned: new Map([[1, 150]]) });
-    expect(p.crafts.get(1)).toBe(50);
+    const p = planner([row(1, { soldPerDay: 100 })], { budget: null, hours: 2, rules, owned: new Map([[1, 25]]) });
+    expect(p.crafts.get(1)).toBe(Math.floor(2 * 100 * MARKET_SHARE - 25));
   });
   it('recomputes ingredient investment from market depth at planned quantity', () => {
     const r = row(1, { sell: { price: 100, outlier: false }, profit: 90, recipe: { recipe: null, spell: 1, name: 'bulk', product: 1, qty: 1, reagents: [[2, 1]], taughtBy: [], skill: 1 } });

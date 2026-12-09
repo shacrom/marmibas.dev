@@ -682,6 +682,7 @@ function renderTable(): void {
     ctx,
     trends: data.trends?.items,
     settings: settings(),
+    minSoldPerDay: state.minSoldPerDay,
     libro: ownerUser ? libro : null,
     nameOf: (id) => nameOf(id).es,
   }) : [];

@@ -8,6 +8,8 @@ import { MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
 import type { ItemPrice, Recipe, TrendPoint } from './types.js';
 
 export const OVEN_ITEM_ID = 279982;
+/** Share of a dish's daily market sales one seller can realistically take. */
+export const MARKET_SHARE = 0.25;
 
 export interface Settings {
   /** Master Chef legacy talent, percent (0–50). */
