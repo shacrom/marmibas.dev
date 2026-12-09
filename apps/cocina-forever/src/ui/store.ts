@@ -11,7 +11,7 @@ export interface KnownEntry {
 
 export type StatsRange = '7' | '30' | 'all';
 
-const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'total', 'cost', 'breakeven', 'price', 'spd', 'make'] as const;
+const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'goldPerHour', 'total', 'cost', 'breakeven', 'price', 'spd', 'make'] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
 export interface UiState {
@@ -26,6 +26,7 @@ export interface UiState {
   minBatch: number;
   /** Optional gold budget for ✨ Sugerir (gold); null = no budget. */
   budgetGold: number | null;
+  planHours: number;
   /** ✨ Sugerir: fewest crafts of each suggested dish (raised from the market limit). */
   minCrafts: number;
   /** ✨ Sugerir: skip dishes selling fewer than this per day. */
@@ -72,6 +73,7 @@ export const DEFAULT_STATE: UiState = {
   maxPerDish: null,
   minBatch: DEFAULT_MIN_BATCH,
   budgetGold: null,
+  planHours: 2,
   minCrafts: 100,
   minSoldPerDay: 200,
   ovenMinutes: 5,

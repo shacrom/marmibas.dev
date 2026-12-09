@@ -28,6 +28,14 @@ describe('page settings ↔ server', () => {
     expect(parseSettings(JSON.parse(JSON.stringify(s)))).toEqual(s);
   });
 
+  it('validates planner hours from 0.25 to 24', () => {
+    const s = settingsFromState(structuredClone(DEFAULT_STATE), null);
+    expect(parseSettings({ ...s, planHours: 0.25 }).planHours).toBe(0.25);
+    expect(parseSettings({ ...s, planHours: 24 }).planHours).toBe(24);
+    expect(() => parseSettings({ ...s, planHours: 0.2 })).toThrow();
+    expect(() => parseSettings({ ...s, planHours: 25 })).toThrow();
+  });
+
   it('applies saved settings and says when the auction house changed', () => {
     const state = structuredClone(DEFAULT_STATE);
     const saved = { ...settingsFromState(state, null), talent: 20, faction: 'horde' as const, character: 'Ana' };

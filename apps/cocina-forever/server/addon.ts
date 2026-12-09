@@ -14,9 +14,11 @@ import {
   usualPrice,
   worthAt,
   WORTH_BATCHES,
+  OVEN_ITEM_ID,
   type RecipeRow,
   type Settings,
 } from '../src/core/calc.js';
+import { planner, PLANNER_OVERHEAD } from '../src/core/planner.js';
 import { appNameIndex } from '../src/core/libro.js';
 import { salesPaces } from '../src/core/limit.js';
 import { buildPriceContext } from '../src/core/plan.js';
@@ -27,10 +29,11 @@ import { DEFAULT_KNOWN_PRODUCTS, DEFAULT_STATE } from '../src/ui/store.js';
 import { DEFAULT_OWNER_SETTINGS } from './settings.js';
 import type { OwnerSettings, SyncedState } from './store.js';
 
-export const ADDON_DATA_VERSION = 1;
+export const ADDON_DATA_VERSION = 2;
 
 export interface AddonItem {
   n: string;
+  receta?: boolean;
   ahora?: number;
   vend?: number;
   h?: number;
@@ -60,11 +63,17 @@ export interface AddonRecipe {
   ingredPct?: number;
   venta?: Verdict;
   ventaPct?: number;
+  ensena?: number[];
+  oroHora?: number;
+  publicar?: { precio: number; dia: number };
+  recetaCoste?: number;
+  recetaDias?: number;
 }
 
 /** JSON shape of `LibroDeSubastaWeb` (absent fields are nil in Lua). Keys of maps are item ids. */
 export interface AddonData {
   version: number;
+  horno: number;
   generado: number;
   precios: number;
   casa: { region: string; reglas: string; faccion: string; id: number };
@@ -73,6 +82,7 @@ export interface AddonData {
   recetas: Record<string, AddonRecipe>;
   sugerencia: Record<string, number>;
   rentables: Record<string, Record<string, number>>;
+  planificador: { oro?: number; horas: number; recetas: Record<string, number>; inversion: number; beneficio: number; oroHora: number; recetasTotal: number; horasUsadas: number };
 }
 
 export interface AddonInput {
@@ -180,11 +190,21 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
   for (const r of rows) {
     addItem(r.product, r);
     for (const [id] of r.recipe.reagents) addItem(id);
+    for (const id of r.recipe.taughtBy) {
+      addItem(id);
+      items[id]!.receta = true;
+    }
     const ingred = trends
       ? recipeIngredientsVerdict(r.recipe.reagents, (id) => unitPrice(id, ctx), (id) => trends[String(id)])
       : null;
     const usual = r.sell && !r.sell.outlier ? usualPrice(r.product, trends) : null;
     const saleRatio = usual !== null && r.sell ? r.sell.price / usual : null;
+    const recipePrice = r.recipe.taughtBy.map((id) => unitPrice(id, ctx)?.price).filter((price): price is number => price !== undefined && price > 0).sort((a, b) => a - b)[0];
+    const publishPrice = r.sell && !r.sell.outlier ? (usual === null ? r.sell.price : Math.min(r.sell.price, usual)) : undefined;
+    const publishDaily = Math.round(r.soldPerDay * settings.share);
+    const recipeDays = recipePrice !== undefined && r.profit !== null && r.profit > 0 && publishDaily > 0
+      ? recipePrice / (r.profit * publishDaily / Math.max(0.01, r.dishes))
+      : undefined;
     recetas[r.product] = compact({
       spell: r.recipe.spell,
       platos: round2(r.dishes),
@@ -200,6 +220,11 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       ingredPct: ingred ? pct(ingred.ratio) : undefined,
       venta: saleRatio === null ? undefined : saleRatio >= 1.1 ? 'caro' : saleRatio <= 0.9 ? 'barato' : 'normal',
       ventaPct: saleRatio === null ? undefined : pct(saleRatio),
+      ensena: r.recipe.taughtBy.length ? [...r.recipe.taughtBy] : undefined,
+      oroHora: r.profit === null ? undefined : int(r.profit * 3600 / (Math.max(0.001, settings.secondsPerCraft) * PLANNER_OVERHEAD)),
+      publicar: publishPrice === undefined ? undefined : { precio: int(publishPrice)!, dia: publishDaily },
+      recetaCoste: int(recipePrice),
+      recetaDias: recipeDays === undefined ? undefined : round2(recipeDays),
     });
   }
 
@@ -209,9 +234,15 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
   const picks = suggest(rows, SUGGEST_DISHES, budget, 1, { ...rules, minCrafts: DEFAULT_STATE.minCrafts, settings });
   const rentables: Record<string, Record<string, number>> = {};
   for (const n of WORTH_BATCHES) rentables[n] = Object.fromEntries(worthAt(rows, n, rules));
+  const plan = planner(rows, {
+    budget,
+    hours: s.planHours ?? 2,
+    rules: { ...rules, minCrafts: DEFAULT_STATE.minCrafts, settings },
+  });
 
   return {
     version: ADDON_DATA_VERSION,
+    horno: OVEN_ITEM_ID,
     generado: now,
     precios: pricesAt,
     casa: { region: payload.region, reglas: payload.ruleset ?? s.ruleset, faccion: payload.faction, id: payload.house },
@@ -220,5 +251,15 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     recetas,
     sugerencia: Object.fromEntries(picks),
     rentables,
+    planificador: {
+      ...(budget != null ? { oro: budget } : {}),
+      horas: s.planHours ?? 2,
+      recetas: Object.fromEntries(plan.crafts),
+      inversion: int(plan.investment) ?? 0,
+      beneficio: int(plan.profit) ?? 0,
+      oroHora: int(plan.goldPerHour) ?? 0,
+      recetasTotal: plan.totalCrafts,
+      horasUsadas: round2(plan.hoursUsed),
+    },
   };
 }

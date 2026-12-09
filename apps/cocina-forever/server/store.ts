@@ -44,6 +44,7 @@ export interface OwnerSettings {
   sharePercent: number;
   maxPerDish: number | null;
   budgetGold: number | null;
+  planHours?: number;
   ovenMinutes: number;
   secondsPerCraft: number;
   /** Auctionator realm key chosen when several match. */

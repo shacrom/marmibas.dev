@@ -3,6 +3,7 @@ import { buildAddonData, ownerCharacter } from '../server/addon.js';
 import { addonData, defaultDeps } from '../server/routes.js';
 import { DEFAULT_OWNER_SETTINGS } from '../server/settings.js';
 import { emptyState, memoryStore, type SyncedState } from '../server/store.js';
+import { DEFAULT_SETTINGS } from '../src/core/calc.js';
 import type { DataPayload, Recipe } from '../src/core/types.js';
 import { STATIC_DATA } from '../src/data/static-data.js';
 
@@ -62,12 +63,32 @@ const build = (p = payload(), s = state()) => buildAddonData({ payload: p, state
 describe('buildAddonData (DATOS.md contract)', () => {
   it('fills the header, the house and the settings', () => {
     const d = build();
-    expect(d.version).toBe(1);
+    expect(d.version).toBe(2);
+    expect(d.horno).toBe(279982);
+    expect(d.planificador.horas).toBe(2);
+    expect(d.planificador).not.toHaveProperty('oro');
+    expect(d.recetas[7676]?.oroHora).toBeDefined();
+    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1794, dia: 112 });
     expect(d.generado).toBe(NOW);
     expect(d.precios).toBe(UPDATED);
     expect(d.casa).toEqual({ region: 'eu', reglas: 'pvp', faccion: 'alliance', id: 110 });
     expect(d.ajustes).toEqual({ talento: 50, comision: 0.05 });
     expect('plan' in d).toBe(false);
+  });
+
+  it('uses the owner budget and planning hours in the v2 planificador', () => {
+    const d = build(payload(), state({ settings: { ...DEFAULT_OWNER_SETTINGS, character: 'Ana', budgetGold: 25, planHours: 1 } }));
+    expect(d.planificador.oro).toBe(250_000);
+    expect(d.planificador.horas).toBe(1);
+  });
+
+  it('exports recipe teaching items and payback details in version 2', () => {
+    const p = payload({ recipes: [{ ...tea, taughtBy: [111] }], prices: { ...payload().prices, 111: price(1000, 20, 1, 'Recipe item') } });
+    const d = build(p);
+    expect(d.recetas[7676]?.ensena).toEqual([111]);
+    expect(d.recetas[7676]?.recetaCoste).toBe(1000);
+    expect(d.recetas[7676]?.recetaDias).toBeGreaterThan(0);
+    expect(d.items[111]).toMatchObject({ n: 'Recipe item', receta: true });
   });
 
   it('summarises each item with only derived values and Spanish names', () => {
@@ -101,6 +122,8 @@ describe('buildAddonData (DATOS.md contract)', () => {
       ingredPct: -1,
       venta: 'normal',
       ventaPct: -8,
+      oroHora: Math.round((1.5 * 1794 * (1 - 0.05) - 1881) * 3600 / (DEFAULT_SETTINGS.secondsPerCraft * 1.35)),
+      publicar: { precio: 1794, dia: 112 },
     });
     expect(d.recetas[99999]).toMatchObject({ sabe: false, coste: 20, precio: 5000 });
     expect(d.recetas[99999]?.venta).toBeUndefined();
@@ -175,7 +198,7 @@ describe('GET /api/addon', () => {
     expect(res.headers.get('cache-control')).toContain('no-store');
     expect(asked).toEqual({ region: 'eu', ruleset: 'pvp', faction: 'alliance' });
     const body = (await res.json()) as { version: number; recetas: Record<string, { sabe: boolean }> };
-    expect(body.version).toBe(1);
+    expect(body.version).toBe(2);
     expect(body.recetas[7676]?.sabe).toBe(true);
   });
 

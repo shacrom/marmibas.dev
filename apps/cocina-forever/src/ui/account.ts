@@ -30,6 +30,7 @@ export interface OwnerSettings {
   sharePercent: number;
   maxPerDish: number | null;
   budgetGold: number | null;
+  planHours: number;
   ovenMinutes: number;
   secondsPerCraft: number;
   scanRealm: string | null;
@@ -50,6 +51,7 @@ export function settingsFromState(state: UiState, scanRealm: string | null): Own
     sharePercent: state.sharePercent,
     maxPerDish: state.maxPerDish,
     budgetGold: state.budgetGold,
+    planHours: state.planHours,
     ovenMinutes: state.ovenMinutes,
     secondsPerCraft: state.secondsPerCraft,
     scanRealm,
@@ -68,6 +70,7 @@ export function applySettings(state: UiState, s: OwnerSettings): boolean {
   state.sharePercent = s.sharePercent;
   state.maxPerDish = s.maxPerDish;
   state.budgetGold = s.budgetGold;
+  state.planHours = s.planHours ?? 2;
   state.ovenMinutes = s.ovenMinutes;
   state.secondsPerCraft = s.secondsPerCraft;
   state.vendorOverrides = { ...s.vendorOverrides };
