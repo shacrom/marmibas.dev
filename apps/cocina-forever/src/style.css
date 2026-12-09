@@ -270,6 +270,40 @@ a:focus-visible {
   position: relative;
 }
 
+.alerts {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.alerts-title {
+  width: 100%;
+  border: 0;
+  padding: 2px 0;
+  color: var(--gold);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.alerts-list {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+}
+
+.alert-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.alert-row > span {
+  min-width: 0;
+}
+
 .shopping {
   padding: 14px;
   position: sticky;
