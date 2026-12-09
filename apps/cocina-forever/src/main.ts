@@ -524,13 +524,19 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   return `<small class="ingr price-${v.status}" title="${esc(title)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
 }
 
-/** Under «Precio venta»: the dish's usual price when it is listed 10 % or more above it. */
-function usualHtml(r: RecipeRow): string {
+/**
+ * Under «Vender desde»: is the dish selling dear or cheap right now against its usual price
+ * (median of this house's hourly history)? 🟢 = dear, a good moment to sell; 🔴 = cheap.
+ */
+function sellHtml(r: RecipeRow): string {
   if (!r.sell || r.sell.outlier) return '';
   const usual = usualPrice(r.product, data?.trends?.items);
-  if (usual === null || r.sell.price < usual * 1.1) return '';
-  const title = `Ahora está ${ratioText(r.sell.price / usual)} sobre su precio habitual (mediana de las lecturas horarias de esta subasta). ✨ Sugerir y «Rentables a» calculan el beneficio con el precio habitual: a este precio puede que no se venda.`;
-  return `<small class="usual" title="${esc(title)}">habitual ${moneyLabel(usual)}</small>`;
+  if (usual === null) return '';
+  const ratio = r.sell.price / usual;
+  const pctTxt = ratioText(ratio);
+  const [dot, cls, word] = ratio >= 1.1 ? ['🟢', 'good', 'caro: buen momento para vender'] : ratio <= 0.9 ? ['🔴', 'bad', 'barato: mal momento para vender'] : ['🟡', '', 'a su precio normal'];
+  const title = `Ahora se vende ${word}: ${moneyLabel(r.sell.price)} frente a su precio habitual de ${moneyLabel(usual)} (${pctTxt}; mediana de las lecturas horarias de esta subasta).${ratio >= 1.1 ? ' ✨ Sugerir y «Rentables a» calculan con el habitual: a este precio puede que no se venda todo.' : ''}`;
+  return `<small class="ingr ${cls}" title="${esc(title)}" aria-label="Se vende ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
 }
 
 function wallHtml(r: RecipeRow): string {
@@ -561,7 +567,7 @@ function syncTotals(product?: number): void {
         }
       };
       set('cost', 'num muted', moneyHtml(costPerDish(row)) + ingredientsHtml(row, priceContext()));
-      set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
+      set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)) + sellHtml(row));
       set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
     }
@@ -615,8 +621,8 @@ function renderTable(): void {
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
-        <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
-        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${usualHtml(r)}${wallHtml(r)}</td>
+        <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}${sellHtml(r)}</td>
+        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${wallHtml(r)}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`;
