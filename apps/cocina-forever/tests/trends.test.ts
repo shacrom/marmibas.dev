@@ -3,7 +3,7 @@ import type { Reading, UmbralReading } from '../server/history.js';
 import { memoryDoc } from '../server/store.js';
 import { emptyDay, type HistoryDay } from '../server/history.js';
 import { buildTrends, quantile, trendDays, trendsFor } from '../server/trends.js';
-import { paidPrices, priceVerdict, verdictOrder, MIN_SAMPLES } from '../src/core/trends.js';
+import { paidPrices, priceVerdict, recipeIngredientsVerdict, verdictOrder, MIN_SAMPLES } from '../src/core/trends.js';
 import type { TrendPoint } from '../src/core/types.js';
 
 const NOW = 1_796_820_000;
@@ -102,5 +102,27 @@ describe('paidPrices', () => {
     expect(paid.get(2452)).toEqual({ units: 900, avg: 2064, last: 2220, lastAt: 200 });
     expect(paid.get(730)?.avg).toBe(133);
     expect(paidPrices([{ id: 730, cant: 200, total: 26625, t: 150, pj: 'B' }], 'A').size).toBe(0);
+  });
+});
+
+describe('recipeIngredientsVerdict', () => {
+  const t = (med: number, n = MIN_SAMPLES): TrendPoint => [med, med, med, med, med, n, NOW];
+  const prices: Record<number, { price: number; where: string }> = {
+    2452: { price: 1500, where: 'ah' }, // Swiftthistle, usual 2000
+    159: { price: 5, where: 'vendor' }, // water
+    730: { price: 200, where: 'ah' }, // no history
+  };
+  const trends: Record<number, TrendPoint> = { 2452: t(2000), 159: t(1), 730: t(100, MIN_SAMPLES - 1) };
+
+  it('compares the craft cost now with the cost at usual prices, vendor items unchanged', () => {
+    const v = recipeIngredientsVerdict([[2452, 1], [159, 1]], (id) => prices[id] ?? null, (id) => trends[id]);
+    expect(v?.status).toBe('barato');
+    expect(v?.ratio).toBeCloseTo(1505 / 2005, 5);
+    expect(v?.parts[1]).toEqual({ id: 159, qty: 1, now: 5, usual: 5, judged: false });
+  });
+
+  it('is null when nothing can be judged or a price is missing', () => {
+    expect(recipeIngredientsVerdict([[730, 2], [159, 1]], (id) => prices[id] ?? null, (id) => trends[id])).toBeNull();
+    expect(recipeIngredientsVerdict([[2452, 1], [999, 1]], (id) => prices[id] ?? null, (id) => trends[id])).toBeNull();
   });
 });

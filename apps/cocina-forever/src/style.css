@@ -1170,3 +1170,18 @@ body:not([data-tab='recetas']) .controls .recipe-only {
 .materials-table td {
   vertical-align: top;
 }
+
+.ingr {
+  display: block;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+
+.ingr.price-barato {
+  color: #6fd38c;
+}
+
+.ingr.price-caro {
+  color: #f07a6e;
+}
