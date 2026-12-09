@@ -16,6 +16,7 @@ import {
   fillPlan,
   costPerDish,
   breakEvenPrice,
+  usualPrice,
   ahPrice,
   type PriceContext,
   type RecipeRow,
@@ -522,6 +523,15 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   return `<small class="ingr price-${v.status}" title="${esc(title)}">ingred. ${label}${v.status === 'normal' ? '' : ` ${pctTxt}`}</small>`;
 }
 
+/** Under «Precio venta»: the dish's usual price when it is listed 10 % or more above it. */
+function usualHtml(r: RecipeRow): string {
+  if (!r.sell || r.sell.outlier) return '';
+  const usual = usualPrice(r.product, data?.trends?.items);
+  if (usual === null || r.sell.price < usual * 1.1) return '';
+  const title = `Ahora está ${ratioText(r.sell.price / usual)} sobre su precio habitual (mediana de las lecturas horarias de esta subasta). ✨ Sugerir y «Rentables a» calculan el beneficio con el precio habitual: a este precio puede que no se venda.`;
+  return `<small class="usual" title="${esc(title)}">habitual ${moneyLabel(usual)}</small>`;
+}
+
 function wallHtml(r: RecipeRow): string {
   const depth = data?.depth;
   if (!depth) return '';
@@ -605,7 +615,7 @@ function renderTable(): void {
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
-        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${wallHtml(r)}</td>
+        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${usualHtml(r)}${wallHtml(r)}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`;
@@ -1150,6 +1160,7 @@ function suggestPlan(): Map<number, number> {
     ctx: priceContext(),
     fee: settings().fee,
     settings: settings(),
+    trends: data?.trends?.items,
   });
 }
 
@@ -1317,6 +1328,7 @@ function bind(): void {
         minSoldPerDay: state.minSoldPerDay,
         ctx: priceContext(),
         fee: settings().fee,
+        trends: data?.trends?.items,
       });
       state.plan = Object.fromEntries(picks);
       flash = picks.size

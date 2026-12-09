@@ -1,3 +1,4 @@
+import type { TrendPoint } from '../src/core/types.js';
 import { describe, expect, it } from 'vitest';
 import {
   ahPrice,
@@ -246,6 +247,19 @@ describe('rows, suggest and shopping list', () => {
     const rules = { minSoldPerDay: 0, ctx: deep, fee: 0.05 };
     expect(worthAt(rows, 200, rules).has(100)).toBe(true);
     expect(worthAt(rows, 800, rules).has(100)).toBe(false);
+  });
+
+  it('con historial de precios: descarta ingredientes caros y valora el plato a su precio habitual', () => {
+    const t = (med: number): TrendPoint => [med, med, med, med, med, 48, 0];
+    const rules = { minSoldPerDay: 0, ctx, fee: 0.05 };
+    // El ingrediente 1 está a 100 y lo habitual es 80 (+25 %): ningún plato se recomienda.
+    expect(worthAt(rows, 200, { ...rules, trends: { '1': t(80) } }).size).toBe(0);
+    // Ingrediente normal, pero el plato 100 suele venderse a 60 y no a 1000: a 60 pierde.
+    const picks = worthAt(rows, 200, { ...rules, trends: { '1': t(100), '100': t(60) } });
+    expect(picks.has(100)).toBe(false);
+    expect(picks.has(200)).toBe(true);
+    // Si lo habitual está por encima del precio de hoy, se usa el de hoy.
+    expect(worthAt(rows, 200, { ...rules, trends: { '1': t(100), '100': t(5000) } }).has(100)).toBe(true);
   });
 
   it('leaves out dishes whose suggested crafts are below the minimum batch', () => {
