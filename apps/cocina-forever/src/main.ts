@@ -29,6 +29,7 @@ import {
   exportLibro,
   libroSize,
   mergeLibro,
+  stockTotals,
   type Libro,
 } from './core/libro.js';
 import { ladderCost, wallUnits } from './core/depth.js';
@@ -41,6 +42,8 @@ import { characters as libroCharacters, computeStats, dailyProfit, type Stats, t
 import { moneyHtml, moneyLabel } from './core/money.js';
 import { CHECK_MIN_HOURS, checkNotes, withUmbral, type CheckNote, type SalesCheck } from './core/salescheck.js';
 import { pickRealm, type PriceSource } from './core/scan.js';
+import { applyScan as applyLibroScan } from './core/game-scan.js';
+import { salesByHour } from './core/sales-by-hour.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
 import { STATIC_DATA } from './data/static-data.js';
 import {
@@ -123,6 +126,38 @@ function itemLink(id: number, cls = ''): string {
   return `<a class="item ${cls}" href="${esc(itemUrl(id))}" target="_blank" rel="noopener">${esc(n.es || `#${id}`)}</a>`;
 }
 
+function ownedLabel(id: number): string {
+  const total = stockTotalsForLibro().get(id);
+  if (!total) return '';
+  const places = ['bolsas', 'banco', 'correo', 'subasta'] as const;
+  const detail = Object.entries(libro.stock).map(([pj, s]) => `${pj}: ${places.map(p => `${p} ${s[p][String(id)] ?? 0}`).join(', ')}`).join('\n');
+  return `<small class="owned" title="${esc(detail)}">tienes ${num(total.total)}</small>`;
+}
+
+function ownedStock(): Map<number, number> {
+  return new Map([...stockTotalsForLibro()].map(([id, total]) => [id, total.total] as [number, number]));
+}
+
+const hourSalesCache = new WeakMap<object, ReturnType<typeof salesByHour>>();
+const stockTotalsCache = new WeakMap<object, ReturnType<typeof stockTotals>>();
+
+function hourSalesForLibro(): ReturnType<typeof salesByHour> {
+  let result = hourSalesCache.get(libro);
+  if (!result) { result = salesByHour(libro.ventas); hourSalesCache.set(libro, result); }
+  return result;
+}
+
+function stockTotalsForLibro(): ReturnType<typeof stockTotals> {
+  let result = stockTotalsCache.get(libro);
+  if (!result) { result = stockTotals(libro.stock); stockTotalsCache.set(libro, result); }
+  return result;
+}
+
+function sellTiming(id: number): string {
+  const s = hourSalesForLibro().find(x => x.id === id && x.units >= 50);
+  return s ? `Se vende más: ${s.bestStart}–${s.bestEnd} h` : '';
+}
+
 function icon(id: number, size: 'sm' | 'lg' = 'sm'): string {
   return `<img class="icon icon-${size}" src="${ICON_URL}${esc(nameOf(id).icon)}.jpg" alt="" loading="lazy" width="${size === 'lg' ? 44 : 28}" height="${size === 'lg' ? 44 : 28}">`;
 }
@@ -149,7 +184,12 @@ function priceContext(): PriceContext {
   });
   priceSources = sources;
   if (data?.depth) ctx.depth = data.depth;
-  return ctx;
+  const gameScan = ownerUser ? libro.escaneo : null;
+  const applied = applyLibroScan(ctx, gameScan, data?.updated ?? 0, Date.now() / 1000);
+  if (gameScan && applied.count) for (const [id, item] of Object.entries(gameScan.items)) {
+    if (item.t > (data?.updated ?? 0) && item.t <= Date.now() / 1000 && Date.now() / 1000 - item.t < 6 * 3600 && item.min > 0) priceSources[id] = 'scan';
+  }
+  return applied.ctx;
 }
 
 /** The scan realm matching the chosen house, its candidates and its prices. */
@@ -393,6 +433,7 @@ function renderSource(): void {
   el.innerHTML = `
     <span>🕒 <b>${shortUtc(data.updated)}</b></span><span class="sep"> · </span><span>${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction}</span>
     ${renderScanSource()}
+    ${ownerUser && libro.escaneo ? (() => { const n = Object.values(libro.escaneo!.items).filter(i => i.t > data!.updated && Date.now() / 1000 - i.t < 21600).length; const mins = Math.max(0, Math.floor((Date.now() / 1000 - libro.escaneo!.t) / 60)); return n ? `<span class="sep"> · </span><span>Precios: escaneo del juego de hace ${mins} min (${n} objetos)</span>` : ''; })() : ''}
     ${loadError ? `<span class="sep"> · </span><span class="err" title="${esc(loadError)}">⚠ datos antiguos</span>` : ''}
     <span class="sep"> · </span>${credit}`;
 }
@@ -663,14 +704,14 @@ function renderTable(): void {
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(limitText(r.limit, r.cap))}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
-        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}${learnRecipe}</td>
+        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
-        <td class="num" title="Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual; las unidades por día descuentan la profundidad publicada por debajo.">${publish ? `${moneyHtml(publish.precio)} · ${num(publish.dia)} /día${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
+        <td class="num" title="${esc(sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual; las unidades por día descuentan la profundidad publicada por debajo.')}">${publish ? `${moneyHtml(publish.precio)} · ${num(publish.dia)} /día${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
@@ -707,7 +748,7 @@ function renderShopping(): void {
   }
   const s = settings();
   const ctx = priceContext();
-  const list = shoppingList(rowsCache, p, ctx, s);
+  const list = shoppingList(rowsCache, p, ctx, s, ownedStock());
   lastList = list;
 
   const dishCards = list.dishes
@@ -905,6 +946,7 @@ function renderStats(): void {
     <p class="muted small">Apuntes: ${c.ventas} ventas · ${c.publicadas} publicadas · ${c.compras} compras · ${c.fabricadas} fabricadas · ${c.devueltas} devueltas${
       s.unmatchedReturns ? ` · ${s.unmatchedReturns} devueltas sin publicación previa` : ''
     }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}${nonDishNote(s.nonDishSales)}</p>
+    ${(() => { const series = hourSalesForLibro().slice(0, 5); return series.length ? `<section class="sell-times"><h3>Cuándo se vende</h3>${series.map(x => `<div class="sell-time"><b>${esc(nameOf(x.id).es)}</b><span class="hour-bars">${x.hours.map(v => `<i style="--bar:${Math.max(3, Math.round(v / Math.max(1, ...x.hours) * 100))}%" title="${v} unidades"></i>`).join('')}</span><small>mejor: ${x.bestStart}–${x.bestEnd} h</small></div>`).join('')}</section>` : ''; })()}
     ${salesCheckSection()}`;
 }
 
@@ -1540,7 +1582,7 @@ function bind(): void {
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
     if (t.id === 'plan') {
-      const picks = planner(rowsCache, { budget: state.budgetGold === null ? null : Math.round(state.budgetGold * 10000), hours: state.planHours, rules: {
+      const picks = planner(rowsCache, { budget: state.budgetGold === null ? null : Math.round(state.budgetGold * 10000), hours: state.planHours, owned: ownedStock(), rules: {
         minSoldPerDay: state.minSoldPerDay,
         minCrafts: state.minCrafts,
         ctx: priceContext(),

@@ -2,14 +2,14 @@ import { dearIngredients, profitPerCraft, prudentSellPrice, recipeCost, type Rec
 
 export const MAX_DAYS_OF_SALES = 2;
 export const PLANNER_OVERHEAD = 1.35;
-export interface PlannerOptions { budget: number | null; hours: number; rules: SuggestRules }
+export interface PlannerOptions { budget: number | null; hours: number; rules: SuggestRules; owned?: Map<number, number> }
 export interface PlannerResult {
   crafts: Map<number, number>; investment: number; profit: number; goldPerHour: number;
   hoursUsed: number; totalCrafts: number; limitedBy: 'oro'|'tiempo'|'mercado';
 }
 
 /** Allocates batches by marginal return, repricing ingredients at each planned quantity. */
-export function planner(rows: RecipeRow[], { budget, hours, rules }: PlannerOptions): PlannerResult {
+export function planner(rows: RecipeRow[], { budget, hours, rules, owned }: PlannerOptions): PlannerResult {
   const step = 20;
   const seconds = rules.settings?.secondsPerCraft ?? 3.1;
   const timePerCraft = Math.max(0, seconds * PLANNER_OVERHEAD / 3600);
@@ -17,7 +17,7 @@ export function planner(rows: RecipeRow[], { budget, hours, rules }: PlannerOpti
   const candidates = rows.filter(r => r.known && r.complete && r.profit !== null && r.sell && !r.sell.outlier && r.soldPerDay >= (rules.minSoldPerDay ?? 0) && !dearIngredients(r, rules.ctx, rules.trends));
   const maxes = new Map<number, number>();
   for (const r of candidates) {
-    let max = Math.floor(MAX_DAYS_OF_SALES * r.soldPerDay / Math.max(0.01, r.dishes));
+    let max = Math.floor(Math.max(0, MAX_DAYS_OF_SALES * r.soldPerDay - (owned?.get(r.product) ?? 0)) / Math.max(0.01, r.dishes));
     if (rules.settings?.maxPerDish != null) max = Math.min(max, rules.settings.maxPerDish);
     maxes.set(r.product, Math.max(0, max));
   }
