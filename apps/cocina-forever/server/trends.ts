@@ -69,7 +69,7 @@ function trendDeps(): TrendDeps {
 
 /** Usual prices of `ids` in one house, or null (no storage, no history, any error). Unreadable days are skipped. */
 export async function trendsFor(house: number, ids: Iterable<number>, deps: TrendDeps = trendDeps()): Promise<PriceTrends | null> {
-  const key = `trends:v1:${house}`;
+  const key = `trends:v2:${house}`;
   try {
     let trends = deps.cache ? await cacheGet<PriceTrends>(key) : null;
     if (!trends) {

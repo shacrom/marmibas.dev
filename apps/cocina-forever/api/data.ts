@@ -16,8 +16,9 @@ export async function GET(request: Request): Promise<Response> {
     const payload = await buildPayload(query);
     payload.extraNames = await resolveMissingNames(relevantIds(payload.recipes), STATIC_DATA.items);
     // Our own sold-per-day estimate (derived numbers only); absent without Blizzard credentials.
-    const reagents = new Set(payload.recipes.flatMap((r) => r.reagents.map(([id]) => id)));
-    const [own, depth, trends] = await Promise.all([ownSalesFor(payload.house), depthFor(payload.house), trendsFor(payload.house, reagents)]);
+    // Ingredients and dishes: dishes too, so suggestions can value a dish at its usual price.
+    const tracked = new Set(payload.recipes.flatMap((r) => [r.product, ...r.reagents.map(([id]) => id)]));
+    const [own, depth, trends] = await Promise.all([ownSalesFor(payload.house), depthFor(payload.house), trendsFor(payload.house, tracked)]);
     if (own && SALES_ESTIMATE_PUBLIC) payload.ownSales = own;
     // Units per price, so big purchases and crowded dishes are priced right.
     if (depth) payload.depth = depth;

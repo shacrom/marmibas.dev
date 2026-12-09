@@ -4,7 +4,8 @@
 import { ladderCost, type MarketDepth } from './depth.js';
 import { dishLimit, type DishLimit, type SalesPace } from './limit.js';
 import { ownSoldPerDay, type OwnSales } from './sales.js';
-import type { ItemPrice, Recipe } from './types.js';
+import { MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
+import type { ItemPrice, Recipe, TrendPoint } from './types.js';
 
 export const OVEN_ITEM_ID = 279982;
 
@@ -312,6 +313,32 @@ export interface SuggestRules {
   fee?: number;
   /** Caps a raised batch must respect (manual max per dish, one oven per hour). */
   settings?: Pick<Settings, 'maxPerDish' | 'ovenMinutes' | 'secondsPerCraft'>;
+  /**
+   * Usual prices (median of this house's history, by item id). With them, a dish whose
+   * ingredients are dear right now is not suggested, and a dish listed above its usual price
+   * is valued at that usual price (a dear dish may simply not sell).
+   */
+  trends?: Record<string, TrendPoint>;
+}
+
+/** The dish's usual price when the history has enough readings, else null. */
+export function usualPrice(id: number, trends: Record<string, TrendPoint> | undefined): number | null {
+  const t = trends?.[String(id)];
+  return t && t[5] >= MIN_SAMPLES && t[0] > 0 ? t[0] : null;
+}
+
+/** Sale price used to judge a suggestion: today's, but never above the dish's usual price. */
+export function prudentSellPrice(r: RecipeRow, trends: Record<string, TrendPoint> | undefined): number | null {
+  if (!r.sell) return null;
+  const usual = usualPrice(r.product, trends);
+  return usual !== null ? Math.min(r.sell.price, usual) : r.sell.price;
+}
+
+/** True when the recipe's ingredients are dear right now (🔴, against their usual prices). */
+export function dearIngredients(r: RecipeRow, ctx: PriceContext | undefined, trends: Record<string, TrendPoint> | undefined): boolean {
+  if (!ctx || !trends) return false;
+  const v = recipeIngredientsVerdict(r.recipe.reagents, (id) => unitPrice(id, ctx), (id) => trends[String(id)]);
+  return v?.status === 'caro';
 }
 
 /** Known recipes with a complete cost and a trusted sale price (days of stock are not used: too unreliable). */
@@ -327,7 +354,8 @@ function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeR
       r.sell !== null &&
       !r.sell.outlier &&
       r.soldPerDay >= minSold &&
-      (raise || r.suggested > 0)
+      (raise || r.suggested > 0) &&
+      !dearIngredients(r, rules.ctx, rules.trends)
   );
 }
 
@@ -348,7 +376,8 @@ function profitAt(r: RecipeRow, crafts: number, rules: SuggestRules): { profit: 
   if (!rules.ctx || !r.sell) return r.profit === null ? null : { profit: r.profit, perCraft: r.cost + r.ovenCost };
   const c = recipeCost(r.recipe.reagents, rules.ctx, crafts);
   if (!c.complete) return null;
-  return { profit: profitPerCraft(r.dishes, r.sell.price, rules.fee ?? 0, c.cost, r.ovenCost), perCraft: c.cost + r.ovenCost };
+  const price = prudentSellPrice(r, rules.trends) ?? r.sell.price;
+  return { profit: profitPerCraft(r.dishes, price, rules.fee ?? 0, c.cost, r.ovenCost), perCraft: c.cost + r.ovenCost };
 }
 
 /**
