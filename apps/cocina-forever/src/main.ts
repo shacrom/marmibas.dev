@@ -513,14 +513,15 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const v = recipeIngredientsVerdict(r.recipe.reagents, (id) => unitPrice(id, ctx), (id) => trends.items[String(id)]);
   if (!v) return '';
   const pctTxt = ratioText(v.ratio);
-  const label = v.status === 'barato' ? '🟢 baratos' : v.status === 'caro' ? '🔴 caros' : '🟡 normal';
+  const dot = v.status === 'barato' ? '🟢' : v.status === 'caro' ? '🔴' : '🟡';
+  const word = v.status === 'barato' ? 'baratos' : v.status === 'caro' ? 'caros' : 'a precio normal';
   const lines = v.parts.map((p) => {
     const n = nameOf(p.id).es;
     if (!p.judged) return `${n}: ${moneyLabel(p.now)}${ctx.vendor[p.id] !== undefined && p.now === ctx.vendor[p.id] ? ' (vendedor)' : ' (sin historial)'}`;
     return `${n}: ${moneyLabel(p.now)} ahora, habitual ${moneyLabel(p.usual)} (${ratioText(p.now / p.usual)})`;
   });
-  const title = `Ingredientes de una receta a precio de ahora frente a su precio habitual (mediana de las últimas lecturas horarias de esta subasta):\n${lines.join('\n')}`;
-  return `<small class="ingr price-${v.status}" title="${esc(title)}">ingred. ${label}${v.status === 'normal' ? '' : ` ${pctTxt}`}</small>`;
+  const title = `Ingredientes ${word} (${pctTxt}). Una receta a precio de ahora frente a su precio habitual (mediana de las últimas lecturas horarias de esta subasta):\n${lines.join('\n')}`;
+  return `<small class="ingr price-${v.status}" title="${esc(title)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
 }
 
 /** Under «Precio venta»: the dish's usual price when it is listed 10 % or more above it. */
