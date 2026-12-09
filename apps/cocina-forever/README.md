@@ -169,6 +169,15 @@ on the page to use them. Without logging in the page works exactly as before (lo
   reduced to cooking item ids, and the merged Libro de Subasta history (same entry `uid` = same
   entry, else the composite key; an emptied file never removes anything). Raw files are not kept.
   An older file never replaces a newer one.
+- `GET /api/addon` (same Bearer token, `Cache-Control: no-store`): the page's calculation for the
+  owner's house, settings and synced recipes (`server/addon.ts`: items with current minimum,
+  vendor price and usual-price summary; every recipe with cost, sale price, break-even, profit,
+  cheap/dear verdicts; ✨ Sugerir and «Rentables a N»), as JSON following `DATOS.md` of Libro de
+  Subasta. Only derived values. «Hacer» lives in the browser, so `plan` is not sent; ✨ Sugerir
+  uses the page's default «Recetas mín.» (100) and «Ventas mín./día» (200). After each upload
+  pass (in `watch`, after an upload or every 15 min) the client downloads it and writes the add-on
+  `Interface/AddOns/LibroDeSubastaDatos/` (`LibroDeSubastaDatos.toc` + `Datos.lua` with the global
+  `LibroDeSubastaWeb`), atomically and only when something changed; a failure only logs a line.
 - Storage: one private JSON document in Vercel Blob (`sync/state.json`, store
   `cocina-forever-sync`), written with ETag optimistic concurrency (`server/store.ts`). One owner
   and a few uploads a day do not need a database.
@@ -313,6 +322,10 @@ ventana). Registro: `%USERPROFILE%\.cocina-forever\sync.log`. Quitarlo: `-Uninst
 3. A los pocos segundos el sincronizador sube los que cambiaron (también revisa cada minuto).
 4. La web (con sesión iniciada) lo recoge en menos de 30 s, rehace el plan y la lista de la compra.
    Pulsa **🔄 Sincronizar** si no quieres esperar.
+5. Después el sincronizador baja lo que calcula la web (precios habituales, recetas rentables,
+   sugerencias) y lo deja en el add-on **LibroDeSubastaDatos** (`Interface/AddOns`), que Libro de
+   Subasta enseña dentro del juego. El juego lo lee al entrar o con el siguiente **/reload**.
+   Actívalo una vez en la lista de add-ons del juego.
 
 Comandos a mano: `node ~/.cocina-forever/app/cocina-sync.mjs sync` (subir ya, `--force` para
 todo), `status` (qué se subió y cuándo), `watch` (lo que ejecuta el arranque automático).

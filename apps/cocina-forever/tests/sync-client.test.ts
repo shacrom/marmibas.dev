@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,8 @@ import * as lib from '../sync/lib.mjs';
 // The client is plain JavaScript (no build step on the gaming PCs).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const { buildBodies, changedFiles, checkServer, debounce, discoverFiles, isSyncedPath, loadConfig, syncOnce } = lib as any;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const { addonDue, addonsDir, datosLua, luaString, tocText, toLua, updateAddonData } = lib as any;
 
 let root: string;
 
@@ -208,5 +210,139 @@ describe('setup', () => {
     });
     expect(out.status).toBe(1);
     expect(out.stdout + out.stderr).toMatch(/https/);
+  });
+});
+
+describe('JSON → Lua', () => {
+  it('escapes strings for Lua 5.1 and keeps UTF-8 text', () => {
+    expect(luaString('Té de cardo')).toBe('"Té de cardo"');
+    expect(luaString('a"b\\c\nd\re\tf')).toBe('"a\\"b\\\\c\\nd\\re\\tf"');
+    // Control bytes as three-digit escapes, so a following digit is not swallowed.
+    expect(luaString('\u0001' + '2\u007f')).toBe('"\\0012\\127"');
+    expect(luaString(']]')).toBe('"]]"');
+  });
+
+  it('writes integer keys as [n], identifiers bare, other keys quoted, and drops nil fields', () => {
+    expect(toLua({ 7676: 1, n: 'x', 'end': true, 'a b': 2, '01': 3, '-5': 4, skip: null, nan: NaN, inf: Infinity })).toBe(
+      '{ [-5] = 4, [7676] = 1, n = "x", ["end"] = true, ["a b"] = 2, ["01"] = 3 }'
+    );
+    expect(toLua([[2452, 1], [159, 1]])).toBe('{ { 2452, 1 }, { 159, 1 } }');
+    expect(toLua({})).toBe('{}');
+    expect(toLua(1.5)).toBe('1.5');
+    expect(toLua(-0.05)).toBe('-0.05');
+    expect(() => toLua([1, null])).toThrow(/huecos/);
+  });
+
+  it('is deterministic: integer keys in numeric order whatever the insertion order', () => {
+    const a = toLua({ items: { 10: { n: 'b' }, 9: { n: 'a' } }, version: 1 });
+    const b = toLua(JSON.parse('{"items":{"9":{"n":"a"},"10":{"n":"b"}},"version":1}'));
+    expect(a).toBe(b);
+    expect(a.indexOf('[9]')).toBeLessThan(a.indexOf('[10]'));
+  });
+
+  it('breaks big tables into one field per line', () => {
+    const big = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i + 1, { n: `plato ${i}`, ahora: i * 100 }]));
+    const lua = datosLua({ version: 1, items: big });
+    expect(lua.startsWith('-- ')).toBe(true);
+    expect(lua).toContain('LibroDeSubastaWeb = {\n  version = 1,\n  items = {\n    [1] = { n = "plato 0", ahora = 0 },');
+    expect(lua.endsWith('}\n')).toBe(true);
+  });
+
+  it('the .toc has the interface, title and Datos.lua, and no SavedVariables', () => {
+    const toc = tocText('16001');
+    expect(toc).toMatch(/^## Interface: 16001\n/);
+    expect(toc).toContain('## Title: Libro de Subasta (datos de la web)\n');
+    expect(toc).toContain('## Notes: ');
+    expect(toc).not.toContain('SavedVariables');
+    expect(toc.trim().split('\n').at(-1)).toBe('Datos.lua');
+  });
+});
+
+describe('data for the game', () => {
+  const sample = {
+    version: 1,
+    generado: 1_800_000_000,
+    precios: 1_799_998_000,
+    items: { 2452: { n: 'Cardoveloz', ahora: 1877 } },
+    recetas: { 7676: { spell: 18160, platos: 1.5, reactivos: [[2452, 1]], horno: false, sabe: true }, 99: { spell: 1, platos: 1, reactivos: [], horno: false, sabe: false } },
+  };
+  const addonFolder = () => join(root, 'Interface', 'AddOns', 'LibroDeSubastaDatos');
+
+  function server(data: unknown = sample, status = 200) {
+    const calls: { url: string; auth: string }[] = [];
+    const fetchImpl = async (url: string, init: { headers: Record<string, string> }) => {
+      calls.push({ url, auth: init.headers.authorization ?? '' });
+      return new Response(JSON.stringify(data), { status });
+    };
+    return { calls, fetchImpl };
+  }
+
+  beforeEach(() => {
+    write('Interface/AddOns/LibroDeSubasta/LibroDeSubasta.toc', '## Interface: 16001\n## Title: Libro de Subasta\n');
+  });
+
+  it('finds Interface/AddOns next to WTF from any configured folder', async () => {
+    const want = join(root, 'Interface', 'AddOns');
+    for (const start of [root, join(root, 'WTF'), join(root, 'WTF/Account')]) expect(await addonsDir(start)).toBe(want);
+    rmSync(join(root, 'Interface'), { recursive: true });
+    expect(await addonsDir(root)).toBeNull();
+  });
+
+  it('downloads /api/addon with the token and writes the .toc and Datos.lua', async () => {
+    const { calls, fetchImpl } = server();
+    const lines: string[] = [];
+    const config = { wtf: join(root, 'WTF'), server: 'https://wow.test', token: 'tok' };
+    const r = await updateAddonData({ config, fetchImpl, log: (l: string) => lines.push(l) });
+    expect(r).toMatchObject({ ok: true, written: true, recipes: 2, known: 1 });
+    expect(calls).toEqual([{ url: 'https://wow.test/api/addon', auth: 'Bearer tok' }]);
+    expect(lines).toEqual(['✓ datos para el juego: 2 recetas (1 que sabes)']);
+    const toc = readFileSync(join(addonFolder(), 'LibroDeSubastaDatos.toc'), 'utf8');
+    expect(toc).toMatch(/^## Interface: 16001\n/);
+    const lua = readFileSync(join(addonFolder(), 'Datos.lua'), 'utf8');
+    expect(lua).toContain('LibroDeSubastaWeb = {');
+    expect(lua).toContain('[2452] = { n = "Cardoveloz", ahora = 1877 }');
+    // No temporary files are left behind.
+    expect(readdirSync(addonFolder()).sort()).toEqual(['Datos.lua', 'LibroDeSubastaDatos.toc']);
+  });
+
+  it('does not rewrite the files when only the computation time changed', async () => {
+    const config = { wtf: root, server: 'https://wow.test', token: 'tok' };
+    await updateAddonData({ config, fetchImpl: server().fetchImpl });
+    const file = join(addonFolder(), 'Datos.lua');
+    utimesSync(file, 1_700_000_000, 1_700_000_000);
+    const lines: string[] = [];
+    const again = await updateAddonData({ config, fetchImpl: server({ ...sample, generado: sample.generado + 900 }).fetchImpl, log: (l: string) => lines.push(l), quiet: true });
+    expect(again).toMatchObject({ ok: true, written: false });
+    expect(lines).toEqual([]);
+    expect(Math.floor((await import('node:fs')).statSync(file).mtimeMs / 1000)).toBe(1_700_000_000);
+    const changed = await updateAddonData({ config, fetchImpl: server({ ...sample, precios: 1 }).fetchImpl, quiet: true });
+    expect(changed.written).toBe(true);
+    expect(readFileSync(file, 'utf8')).toContain('precios = 1,');
+  });
+
+  it('never throws: a refused token, a bad answer or no AddOns folder only log a line', async () => {
+    const config = { wtf: root, server: 'https://wow.test', token: 'bad' };
+    const lines: string[] = [];
+    const log = (l: string) => lines.push(l);
+    expect((await updateAddonData({ config, fetchImpl: server({ error: 'Token no válido' }, 401).fetchImpl, log })).ok).toBe(false);
+    expect((await updateAddonData({ config, fetchImpl: server({ nope: 1 }).fetchImpl, log })).ok).toBe(false);
+    const offline = async () => {
+      throw new Error('ECONNREFUSED');
+    };
+    expect((await updateAddonData({ config, fetchImpl: offline, log })).ok).toBe(false);
+    expect(existsSync(addonFolder())).toBe(false);
+    rmSync(join(root, 'Interface'), { recursive: true });
+    expect((await updateAddonData({ config, fetchImpl: server().fetchImpl, log })).ok).toBe(false);
+    expect(lines[0]).toBe('✗ datos para el juego: 401 Token no válido');
+    expect(lines[1]).toContain('✗ datos para el juego: respuesta sin versión');
+    expect(lines[2]).toContain('sin conexión');
+    expect(lines[3]).toContain('Interface/AddOns');
+  });
+
+  it('in watch mode downloads after an upload or every 15 minutes', () => {
+    expect(addonDue(0, 0, 1000)).toBe(true);
+    expect(addonDue(1000, 0, 1000 + 60)).toBe(false);
+    expect(addonDue(1000, 2, 1000 + 60)).toBe(true);
+    expect(addonDue(1000, 0, 1000 + 900)).toBe(true);
   });
 });
