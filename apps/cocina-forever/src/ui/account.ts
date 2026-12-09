@@ -4,6 +4,7 @@
  * file loading and the planner settings are saved on the server.
  */
 import type { Libro } from '../core/libro.js';
+import type { SalesCheck } from '../core/salescheck.js';
 import type { ScanRealm } from '../core/scan.js';
 import type { Faction } from '../core/types.js';
 import type { KnownEntry, UiState } from './store.js';
@@ -140,6 +141,15 @@ export async function fetchSynced(etag: string | null): Promise<SyncedResult> {
   if (res.status === 401) return { status: 'logged-out' };
   if (!res.ok) throw new Error(await errorText(res));
   return { status: 'ok', data: (await res.json()) as SyncedData, etag: res.headers.get('etag') };
+}
+
+/** «Ventas/día: contraste» for one house (owner only); null when logged out. */
+export async function fetchSalesCheck(house: number, faction: Faction): Promise<SalesCheck | null> {
+  const q = new URLSearchParams({ house: String(house), faction });
+  const res = await fetch(`/api/me/sales?${q}`, { credentials: 'same-origin', cache: 'no-store' });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(await errorText(res));
+  return (await res.json()) as SalesCheck;
 }
 
 export async function saveSettings(s: OwnerSettings): Promise<number> {

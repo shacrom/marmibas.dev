@@ -2,11 +2,12 @@
 import { STATIC_DATA } from '../src/data/static-data.js';
 import type { DataPayload } from '../src/core/types.js';
 import { authEnv } from './auth.js';
+import { blizzardEnv } from './blizzard.js';
 import { recordHistory } from './history.js';
 import { resolveMissingNames } from './names.js';
 import { emptyLimits } from './ratelimit.js';
 import { defaultDeps, type Deps } from './routes.js';
-import { depthFor, ownSalesFor, SALES_ESTIMATE_PUBLIC } from './sales.js';
+import { blobSalesStores, depthFor, ownSalesFor, SALES_ESTIMATE_PUBLIC } from './sales.js';
 import { blobDoc, stateStore } from './store.js';
 import { trendsFor } from './trends.js';
 import { buildPayload, getRecipes, relevantIds, type DataQuery } from './umbral.js';
@@ -34,6 +35,7 @@ export function apiDeps(): Deps {
     recipes: () => getRecipes(),
     history: (r) => recordHistory(r),
     payload: housePayload,
+    sales: () => (blizzardEnv() ? blobSalesStores : null),
   });
   return deps;
 }

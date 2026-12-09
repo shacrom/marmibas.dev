@@ -11,6 +11,10 @@
  *  - a vanished listing with an identical new twin (same item, quantity and unit price under a new
  *    id) was relisted, not bought;
  *  - new auctions and unchanged ones add nothing.
+ * A second, stricter count runs beside it (see `strict` in diffListings): a cheap vanished listing
+ * with any new listing of the same item and quantity (at any price) is taken as cancelled and
+ * relisted too. It is a candidate correction, compared with the owner's real sales before it is
+ * ever used (src/core/salescheck.ts).
  * Cancelling and relisting is very common (the first production hour counted about 40 % of all
  * listed Longjaw Mud Snapper as "vanished"), which is why only cheap listings count. A cheap
  * listing that was cancelled still looks like a sale: that remaining noise is accepted.
@@ -114,8 +118,24 @@ function add(out: Map<number, SaleCell>, item: number, units: number, copper: nu
   out.set(item, c);
 }
 
-/** Sales per item between two consecutive snapshots; `stats` (optional) gets unit totals. */
-export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats = emptyStats()): Map<number, SaleCell> {
+/**
+ * Sales per item between two consecutive snapshots; `stats` (optional) gets unit totals.
+ *
+ * `strict` (optional) gets, per item, the units sold under the stricter relist rule: a vanished
+ * cheap listing that the main count takes as bought is taken as relisted when a new listing of the
+ * same item and quantity appeared, whatever its price (undercutting sellers cancel and repost the
+ * same stack at a new price, which the identical-twin rule cannot see). Each new listing absorbs
+ * one vanished listing at most, after the identical twins. It also absorbs real sales whenever
+ * someone posts fresh stock of the same stack size in the same interval, so it leans low where
+ * the main count leans high; the owner's own sales (a lower bound of the market's) tell which is
+ * closer. Shrunk stacks count in both.
+ */
+export function diffListings(
+  prev: Listing[],
+  next: Listing[],
+  stats: DiffStats = emptyStats(),
+  strict?: Map<number, number>
+): Map<number, SaleCell> {
   const now = new Map(next.map((l) => [l.id, l]));
   const before = new Set(prev.map((l) => l.id));
   const floor = floorPrices(prev);
@@ -129,6 +149,11 @@ export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats 
     twins.set(sig(n), (twins.get(sig(n)) ?? 0) + 1);
   }
   const out = new Map<number, SaleCell>();
+  /** Vanished listings counted as bought, for the stricter count. */
+  const bought: Listing[] = [];
+  const addStrict = (item: number, units: number) => {
+    if (strict) strict.set(item, (strict.get(item) ?? 0) + units);
+  };
   for (const p of prev) {
     stats.prevUnits += p.qty;
     const n = now.get(p.id);
@@ -146,6 +171,7 @@ export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats 
         stats.dear += p.qty;
       } else {
         add(out, p.item, p.qty, p.qty * p.unit, 1, 0);
+        bought.push(p);
         stats.soldVanished += p.qty;
         if (p.left === 'MEDIUM') stats.vanishedMedium += p.qty;
         else if (p.left === 'LONG') stats.vanishedLong += p.qty;
@@ -156,8 +182,24 @@ export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats 
       if (n.qty < p.qty) {
         const sold = p.qty - n.qty;
         add(out, p.item, sold, sold * p.unit, 1, 0);
+        addStrict(p.item, sold);
         stats.soldShrunk += sold;
       }
+    }
+  }
+  if (strict) {
+    // New listings the identical twins left unused, by item and quantity.
+    const pool = new Map<string, number>();
+    for (const [key, n] of twins) {
+      if (n <= 0) continue;
+      const k = key.slice(0, key.lastIndexOf(':'));
+      pool.set(k, (pool.get(k) ?? 0) + n);
+    }
+    for (const b of bought) {
+      const k = `${b.item}:${b.qty}`;
+      const n = pool.get(k) ?? 0;
+      if (n > 0) pool.set(k, n - 1);
+      else addStrict(b.item, b.qty);
     }
   }
   return out;
@@ -172,6 +214,12 @@ export interface HouseDay {
   secs: Record<string, number>;
   /** item id → hour → cell. */
   items: Record<string, Record<string, SaleCell>>;
+  /**
+   * Stricter count (see diffListings): seconds per UTC hour counted with it (absent in hours
+   * stored before it existed, so those are never read as zero) and item id → hour → units.
+   */
+  strictSecs?: Record<string, number>;
+  strict?: Record<string, Record<string, number>>;
 }
 
 export interface SalesDay {
@@ -186,7 +234,14 @@ export function emptySalesDay(day: string): SalesDay {
 }
 
 /** Adds one diff (ending at `snapshot`, covering `seconds`) to its day; false if already there. */
-export function addInterval(doc: SalesDay, house: number, snapshot: number, seconds: number, cells: Map<number, SaleCell>): boolean {
+export function addInterval(
+  doc: SalesDay,
+  house: number,
+  snapshot: number,
+  seconds: number,
+  cells: Map<number, SaleCell>,
+  strict?: Map<number, number>
+): boolean {
   const h = (doc.houses[house] ??= { snaps: [], secs: {}, items: {} });
   if (h.snaps.includes(snapshot)) return false;
   h.snaps.push(snapshot);
@@ -196,6 +251,16 @@ export function addInterval(doc: SalesDay, house: number, snapshot: number, seco
     const hours = (h.items[item] ??= {});
     const cell = (hours[hour] ??= [0, 0, 0, 0]);
     for (let i = 0; i < 4; i++) cell[i] = (cell[i] ?? 0) + (c[i] ?? 0);
+  }
+  if (strict) {
+    const secs = (h.strictSecs ??= {});
+    secs[hour] = (secs[hour] ?? 0) + seconds;
+    const units = (h.strict ??= {});
+    for (const [item, n] of strict) {
+      if (n <= 0) continue;
+      const hours = (units[item] ??= {});
+      hours[hour] = (hours[hour] ?? 0) + n;
+    }
   }
   return true;
 }

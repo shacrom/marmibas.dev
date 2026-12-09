@@ -39,6 +39,7 @@ import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml, moneyLabel } from './core/money.js';
+import { CHECK_MIN_HOURS, checkNotes, withUmbral, type CheckNote, type SalesCheck } from './core/salescheck.js';
 import { pickRealm, type PriceSource } from './core/scan.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
 import { STATIC_DATA } from './data/static-data.js';
@@ -63,6 +64,7 @@ import { safeLocalStorage, setupTutorial } from './ui/tutorial.js';
 import {
   applySettings,
   fetchMe,
+  fetchSalesCheck,
   fetchSynced,
   latestCharacter,
   login,
@@ -886,7 +888,117 @@ function renderStats(): void {
     }
     <p class="muted small">Apuntes: ${c.ventas} ventas · ${c.publicadas} publicadas · ${c.compras} compras · ${c.fabricadas} fabricadas · ${c.devueltas} devueltas${
       s.unmatchedReturns ? ` · ${s.unmatchedReturns} devueltas sin publicación previa` : ''
-    }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}${nonDishNote(s.nonDishSales)}</p>`;
+    }. Ingresos = bruto − comisión.${c.fabricadas ? '' : ' Sin fabricadas: coste por plato desconocido (—).'}${nonDishNote(s.nonDishSales)}</p>
+    ${salesCheckSection()}`;
+}
+
+// ---------------------------------------------------------------- stats: sales estimate check
+
+/** «Ventas/día: contraste» (owner only), refreshed at most every few minutes. */
+let salesCheck: { key: string; at: number; check: SalesCheck | null; error: string } | null = null;
+let salesCheckBusy = false;
+const SALES_CHECK_MS = 10 * 60 * 1000;
+
+function loadSalesCheck(): void {
+  if (!ownerUser || !data || salesCheckBusy) return;
+  const key = `${data.house}|${data.faction}`;
+  if (salesCheck && salesCheck.key === key && Date.now() - salesCheck.at < SALES_CHECK_MS) return;
+  salesCheckBusy = true;
+  fetchSalesCheck(data.house, data.faction)
+    .then((check) => {
+      salesCheck = { key, at: Date.now(), check, error: '' };
+    })
+    .catch((err: unknown) => {
+      salesCheck = { key, at: Date.now(), check: null, error: err instanceof Error ? err.message : String(err) };
+    })
+    .finally(() => {
+      salesCheckBusy = false;
+      if (tab === 'estadisticas') renderStats();
+    });
+}
+
+const NOTE_TEXT: Record<CheckNote, [label: string, tip: string, warn: boolean]> = {
+  early: ['pocas horas', `Menos de ${CHECK_MIN_HOURS} h de instantáneas: los números aún bailan.`, false],
+  under: ['se queda corta', 'Tú solo vendiste más de lo que contamos para todo el mercado: la estimación pierde ventas reales.', true],
+  'above-umbral': [
+    'más que Umbral',
+    'Nuestra cifra (una subasta) supera la de Umbral/TSM, que suma toda la región: seguro que cuenta de más (cancelaciones o caducadas tomadas por ventas).',
+    true,
+  ],
+  'strict-under': ['estricta corta', 'La cuenta estricta queda por debajo de tus propias ventas: descarta ventas reales.', true],
+  'strict-ok': ['estricta cubre', 'La cuenta estricta no baja de tus ventas en estas horas.', false],
+};
+
+function perDay(n: number | null | undefined): string {
+  return n === null || n === undefined ? '—' : num(n, n < 10 ? 1 : 0);
+}
+
+function salesCheckSection(): string {
+  if (!ownerUser || !data) return '';
+  loadSalesCheck();
+  const head = '<h3>Ventas/día: contraste</h3>';
+  const current = salesCheck && salesCheck.key === `${data.house}|${data.faction}` ? salesCheck : null;
+  if (!current) return `<section class="sales-check">${head}<p class="chart-empty">Calculando…</p></section>`;
+  if (current.error) return `<section class="sales-check">${head}<p class="chart-empty err">${esc(current.error)}</p></section>`;
+  if (!current.check) return '';
+  const prices = data.prices;
+  const c = withUmbral(current.check, (id) => prices[id]?.spd);
+  if (!c.hours) {
+    return `<section class="sales-check">${head}<p class="chart-empty">Todavía no hay instantáneas de esta subasta en los últimos 7 días.</p></section>`;
+  }
+  const rows = c.items
+    .map((d) => {
+      const notes = checkNotes(d, c.hours)
+        .map((n) => {
+          const [label, tip, warn] = NOTE_TEXT[n];
+          return `<span class="tag${warn ? ' warn' : ''}" tabindex="0" data-tip="${esc(esc(tip))}">${esc(label)}</span>`;
+        })
+        .join('');
+      const under = `${d.hoursUnder}/${d.hoursWithSales}`;
+      const underTip = `Horas con ventas tuyas: ${d.hoursWithSales}. En ${d.hoursUnder} vendiste tú solo más de lo que contamos${
+        d.unitsMissed ? ` (faltan al menos ${num(d.unitsMissed)} uds)` : ''
+      }.`;
+      const strictTip = d.strict
+        ? `Cuenta estricta (una pila que desaparece y otra igual de tamaño aparece = recolocada): ${perDay(d.strict.perDay)}/día en ${num(
+            d.strict.hours,
+            0
+          )} h. Tus ventas en esas horas: ${perDay(d.strict.ownerPerDay)}/día. Horas en que vendiste más que ella: ${d.strict.hoursUnder}.`
+        : 'La cuenta estricta empezó después de estas horas.';
+      const share = d.share === null ? 'sin ventas contadas' : `tu parte: ${num(d.share * 100, d.share < 0.1 ? 1 : 0)} %`;
+      return `<tr>
+      <td class="name">${icon(d.id)} <a class="item" href="${esc(itemUrl(d.id))}" target="_blank" rel="noopener">${esc(nameOf(d.id).es)}</a></td>
+      <td class="num"><b>${perDay(d.ownerPerDay)}</b></td>
+      <td class="num" tabindex="0" data-tip="${esc(esc(`${num(d.oursUnits)} uds en ${num(c.hours)} h · ${share}`))}">${perDay(d.oursPerDay)}</td>
+      <td class="num" tabindex="0" data-tip="${esc(esc(strictTip))}">${perDay(d.strict?.perDay)}</td>
+      <td class="num">${perDay(d.umbral)}</td>
+      <td class="num${d.hoursUnder ? ' neg' : ''}" tabindex="0" data-tip="${esc(esc(underTip))}">${under}</td>
+      <td>${notes}</td>
+    </tr>`;
+    })
+    .join('');
+  const left = [
+    c.untimed ? `${num(c.untimed)} uds sin hora de venta` : '',
+    c.uncovered ? `${num(c.uncovered)} uds en horas sin instantánea` : '',
+    c.otherHouse ? `${num(c.otherHouse)} uds de otra subasta o sin comisión` : '',
+  ].filter(Boolean);
+  const factor =
+    c.factor === null
+      ? ''
+      : ` Para igualar a Umbral habría que multiplicar la nuestra por <b>${num(c.factor, 3)}</b>; con ese factor cubriría tus ventas en ${num(
+          (c.factorConsistent ?? 0) * 100,
+          0
+        )} % de los platos.`;
+  const table = c.items.length
+    ? `<div class="table-wrap"><table class="grid stats-table">
+      <thead><tr><th>Plato</th><th class="num">Tus ventas/día</th><th class="num">Nuestra estimación</th><th class="num">Estricta</th><th class="num" title="Umbral/TSM: vendidos por día en toda la región">Umbral/TSM</th><th class="num" title="Horas en que vendiste tú más que nuestra estimación / horas con ventas tuyas">Horas cortas</th><th>Notas</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`
+    : '<p class="chart-empty">No vendiste platos con hora de venta en las horas cubiertas.</p>';
+  return `<section class="sales-check">${head}${table}
+    <p class="muted small">Últimos 7 días, ${num(c.hours)} h con instantáneas de esta subasta (${esc(dateLocal(c.from))}–${esc(
+      dateLocal(c.to)
+    )}). Tus ventas cuentan solo en esas horas y son un mínimo del mercado: si vendiste tú más que nuestra estimación, se queda corta. Umbral/TSM es de toda la región, así que una subasta no debería superarlo.${factor}${
+      left.length ? ` No se cuentan: ${left.join(' · ')}.` : ''
+    } La estimación propia sigue oculta en la tabla de recetas hasta que cuadre.</p></section>`;
 }
 
 function profitOptions(o: StatsOptions): ProfitOptions {

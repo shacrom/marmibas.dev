@@ -36,7 +36,10 @@ import { blobDoc, StoreConflict, updateDoc, type DocStore } from './store.js';
  * Whether /api/data sends the estimate to the page. Off while it is calibrated: on the live houses
  * the snapshot diff reads 15-25x Umbral's sold per day (about 18 % of all listed units vanish
  * cheap every hour while keeping ids stable), so the page keeps Umbral's value. Collection and
- * the private summary keep running.
+ * the private summary keep running. The owner's «Ventas/día: contraste» (GET /api/me/sales,
+ * src/core/salescheck.ts) checks it, and the stricter relist count, against the real sales of the
+ * Libro de Subasta: turn this on only once one count stays between the owner's sales (a lower
+ * bound) and Umbral/TSM's regional figure (an upper bound) for most dishes.
  */
 export const SALES_ESTIMATE_PUBLIC = false;
 
@@ -167,10 +170,11 @@ export async function updateHouse(target: HouseTarget, ids: Set<number>, deps: S
   const info = { snapshot: got.snapshot, kept: got.listings.length, total: got.total, bytes: got.bytes };
   if (verdict !== 'ok') return { house, status: 'baseline', ...info };
   const stats = emptyStats();
-  const cells = diffListings(state.listings.map(unpack), got.listings, stats);
+  const strict = new Map<number, number>();
+  const cells = diffListings(state.listings.map(unpack), got.listings, stats, strict);
   const seconds = got.snapshot - state.snapshot;
   const day = dayOf(got.snapshot);
-  await updateDoc(deps.stores.day(day), (doc) => addInterval(doc, house, got.snapshot, seconds, cells), 5, 150);
+  await updateDoc(deps.stores.day(day), (doc) => addInterval(doc, house, got.snapshot, seconds, cells, strict), 5, 150);
   return { house, status: 'counted', ...info, seconds, stats };
 }
 
