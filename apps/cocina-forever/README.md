@@ -236,7 +236,11 @@ or endpoints are used.
   each hour covers) and `sales/v3/summary.json` (sold per day over 7 days and 24 h, gold and events
   per day, hour-of-day and day-of-week profiles for later charts). Rates divide by covered time, so
   a missed hour never reads as "no sales". The v1/v2 documents overcounted relists and are no longer read.
-- `/api/data` adds only the derived `ownSales` (`{ house, hours, at, items: { id: [7 d, 24 h] } }`).
+- **Calibration hold**: `SALES_ESTIMATE_PUBLIC` (`server/sales.ts`) is `false`. On the live houses
+  the diff reads 15-25x Umbral (house 110: ~98k cheap units vanish per hour of ~530k listed, ids
+  mostly stable, identical relists only ~3k), so the page keeps Umbral's value until the method is
+  calibrated. Collection and the private summary keep running.
+- When enabled, `/api/data` adds only the derived `ownSales` (`{ house, hours, at, items: { id: [7 d, 24 h] } }`).
   The page uses it once it covers 24 h: **Ventas/día** shows our 7-day value with a small ◆ and the
   tooltip "Estimación propia (fotos horarias de Blizzard)", and the market limit per dish uses it;
   your Libro de Subasta pace still wins. A summary older than 6 h is ignored.
