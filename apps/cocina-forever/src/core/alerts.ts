@@ -4,6 +4,7 @@ import { publishAdvice, recipePaybackDays } from './publish.js';
 import { priceVerdict } from './trends.js';
 import type { Recipe, TrendPoint } from './types.js';
 import { formatMoney } from './money.js';
+import { recipeItemName } from './recipe-name.js';
 
 export type AlertPart = string | { money: number };
 
@@ -71,7 +72,7 @@ export function alerts(input: AlertsInput): Alert[] {
       if (recipePrice !== null) {
         const publish = publishAdvice(row, input.ctx, input.trends, input.settings);
         const days = recipePaybackDays(row, publish, recipePrice, input.settings.fee);
-        if (days !== undefined) out.push({ kind: 'receta', id: row.product, strength: 1 / days, icon: '📜', parts: [`Receta: ${name(row.product)} `, { money: recipePrice }, ` · se paga en ${days.toLocaleString('es-ES', { maximumFractionDigits: 1 })} días`] });
+        if (days !== undefined) out.push({ kind: 'receta', id: row.product, strength: 1 / days, icon: '📜', parts: [`${recipeItemName(name(row.product))} `, { money: recipePrice }, ` · se paga en ${days.toLocaleString('es-ES', { maximumFractionDigits: 1 })} días`] });
       }
     }
   }
