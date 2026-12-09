@@ -1186,8 +1186,11 @@ body:not([data-tab='recetas']) .controls .recipe-only {
   color: #f07a6e;
 }
 
-.usual {
-  display: block;
-  font-size: 11px;
-  color: var(--warn);
+
+.ingr.good {
+  color: #6fd38c;
+}
+
+.ingr.bad {
+  color: #f07a6e;
 }
