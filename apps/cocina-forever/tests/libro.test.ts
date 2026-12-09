@@ -25,7 +25,7 @@ LibroDeSubastaDB = {
 
 describe('parseLibro', () => {
   it('reads the real example (leading blank line, escapes, empty lists)', () => {
-    expect(REAL.startsWith('\n')).toBe(true);
+    expect(REAL).toMatch(/^\r?\n/);
     const libro = parseLibro(REAL);
     expect(libro.ventas).toHaveLength(2);
     expect(libro.ventas[0]).toEqual({
