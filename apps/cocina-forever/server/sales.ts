@@ -2,10 +2,10 @@
  * Private sales estimate storage, run from /api/refresh (see src/core/sales.ts for the method).
  *
  * Blob documents (all private):
- *  - sales/v2/state/{house}.json  last snapshot's cooking auctions (id, item, qty, unit, time left)
- *  - sales/v2/days/YYYY-MM-DD.json per house, item and UTC hour: [units, copper, events, unsold]
- *  - sales/v2/summary.json         derived rates per house (7 d, 24 h, hour/day-of-week profiles)
- * (v1 documents counted every vanished listing as sold and are no longer read.)
+ *  - sales/v3/state/{house}.json  last snapshot's cooking auctions (id, item, qty, unit, time left)
+ *  - sales/v3/days/YYYY-MM-DD.json per house, item and UTC hour: [units, copper, events, unsold]
+ *  - sales/v3/summary.json         derived rates per house (7 d, 24 h, hour/day-of-week profiles)
+ * (v1/v2 documents overcounted relists and are no longer read.)
  * Only the derived per-day rates reach the page (`/api/data`), never snapshots or history.
  *
  * At most one download per house per hour, and only when Blizzard's Last-Modified changed.
@@ -37,7 +37,7 @@ export const MIN_DOWNLOAD_SECONDS = 3600;
 /** A summary older than this is not shown (the cron stopped). */
 export const SUMMARY_MAX_AGE = 6 * 3600;
 const DAYS_KEPT = 8;
-const SUMMARY_KEY = 'sales:v2:summary';
+const SUMMARY_KEY = 'sales:v3:summary';
 /** Summaries are rebuilt about hourly; a cached one older than this is re-read. */
 const SUMMARY_FRESH_SECONDS = 65 * 60;
 
@@ -81,9 +81,9 @@ export interface SalesStores {
 }
 
 export const blobSalesStores: SalesStores = {
-  state: (house) => blobDoc(`sales/v2/state/${house}.json`, () => emptyHouseState(house)),
-  day: (day) => blobDoc(`sales/v2/days/${day}.json`, () => emptySalesDay(day)),
-  summary: () => blobDoc('sales/v2/summary.json', emptySummary),
+  state: (house) => blobDoc(`sales/v3/state/${house}.json`, () => emptyHouseState(house)),
+  day: (day) => blobDoc(`sales/v3/days/${day}.json`, () => emptySalesDay(day)),
+  summary: () => blobDoc('sales/v3/summary.json', emptySummary),
 };
 
 export interface SalesDeps {
