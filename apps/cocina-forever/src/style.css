@@ -1194,3 +1194,87 @@ body:not([data-tab='recetas']) .controls .recipe-only {
 .ingr.bad {
   color: #f07a6e;
 }
+
+/* ------------------------------------------------------------ tooltips */
+
+.tip {
+  position: absolute;
+  z-index: 50;
+  max-width: min(440px, calc(100vw - 16px));
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--gold-soft);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  pointer-events: none;
+}
+
+.tip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--gold);
+  font-weight: 600;
+}
+
+.tip-head b {
+  margin-left: auto;
+  padding-left: 12px;
+}
+
+.tip-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.tip-table th {
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.tip-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border-soft);
+  white-space: nowrap;
+}
+
+.tip-table .num {
+  text-align: right;
+}
+
+.tip-table tfoot td {
+  border-bottom: 0;
+  border-top: 1px solid var(--border);
+  font-weight: 600;
+}
+
+.tip-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tip .icon-sm {
+  width: 18px;
+  height: 18px;
+}
+
+.tip-note {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  white-space: normal;
+}
+
+.ingr[data-tip] {
+  cursor: help;
+}
