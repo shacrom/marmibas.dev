@@ -6,9 +6,13 @@
  *   GET  /api/me             {user} or 401
  *   GET  /api/me/data        synced data for the page (session)
  *   PUT  /api/me/settings    the page's settings (session)
+ *   GET  /api/me/sales       «Ventas/día: contraste», derived numbers only (session)
  */
 import { STATIC_DATA } from '../src/data/static-data.js';
-import type { Recipe, StaticData } from '../src/core/types.js';
+import { appNameIndex } from '../src/core/libro.js';
+import { cookingProducts } from '../src/core/plan.js';
+import { checkSales } from '../src/core/salescheck.js';
+import type { Faction, Recipe, StaticData } from '../src/core/types.js';
 import {
   checkBearer,
   checkLogin,
@@ -21,7 +25,8 @@ import {
 } from './auth.js';
 import { BodyTooLarge, clientIp, error, json, mediaType, readBody } from './http.js';
 import { clearAttempts, emptyLimits, reserveAttempt, type LimitStore } from './ratelimit.js';
-import { scanReadings, type Reading } from './history.js';
+import { dayOf, scanReadings, type Reading } from './history.js';
+import type { SalesStores } from './sales.js';
 import { parseSettings, SettingsError } from './settings.js';
 import { memoryDoc, StoreConflict, updateState, type StateStore, type SyncedState } from './store.js';
 import { applyUpload, MAX_BODY_BYTES, parseUpload, UploadError } from './sync.js';
@@ -35,6 +40,8 @@ export interface Deps {
   staticData: StaticData;
   /** Appends price readings to the private history; must never throw. */
   history: (readings: Reading[]) => Promise<unknown>;
+  /** Private sales estimate documents; null without Blizzard credentials. */
+  sales: () => SalesStores | null;
 }
 
 export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
@@ -49,6 +56,7 @@ export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
     recipes: async () => [],
     staticData: STATIC_DATA,
     history: async () => null,
+    sales: () => null,
     ...overrides,
   };
 }
@@ -205,5 +213,52 @@ export async function meSettings(request: Request, deps: Deps): Promise<Response
     return json({ ok: true, settingsAt: now });
   } catch (err) {
     return failure(err, 'me/settings');
+  }
+}
+
+// ---------------------------------------------------------------- sales estimate check
+
+const CHECK_FACTIONS: Faction[] = ['alliance', 'horde', 'neutral'];
+/** Daily documents read for the check (the 7-day window plus the day it starts in). */
+const CHECK_DAYS = 8;
+
+/**
+ * GET /api/me/sales?house=110&faction=alliance: the owner's real sales against our estimate
+ * (src/core/salescheck.ts). Reads the private daily sales documents and the synced Libro;
+ * returns per-dish rates and hour counts only, never snapshots or listings.
+ */
+export async function meSales(request: Request, deps: Deps): Promise<Response> {
+  const denied = session(request, deps);
+  if (denied) return denied;
+  try {
+    const params = new URL(request.url).searchParams;
+    const house = Number(params.get('house'));
+    const faction = params.get('faction') as Faction;
+    if (!Number.isInteger(house) || house <= 0 || house > 1e7) throw new UploadError('house: invalid');
+    if (!CHECK_FACTIONS.includes(faction)) throw new UploadError('faction: invalid');
+    const stores = deps.sales();
+    if (!stores) return error('La estimación propia no está activa en el servidor', 503);
+    const now = deps.now();
+    const [{ state }, days] = await Promise.all([
+      deps.store().read(),
+      Promise.all(Array.from({ length: CHECK_DAYS }, (_, i) => stores.day(dayOf(now - i * 86400)).read().then((r) => r.state))),
+    ]);
+    let recipes: Recipe[] = [];
+    try {
+      recipes = await deps.recipes();
+    } catch {
+      // Umbral unavailable: the static data still lists the cooking dishes.
+    }
+    const dishes = cookingProducts(recipes, deps.staticData);
+    const check = checkSales(state.libro?.libro ?? { ventas: [], nombres: {}, personajes: {} }, days, {
+      house,
+      faction,
+      now,
+      appNames: appNameIndex(deps.staticData.items),
+      isDish: (id) => dishes.has(id),
+    });
+    return json(check);
+  } catch (err) {
+    return failure(err, 'me/sales');
   }
 }

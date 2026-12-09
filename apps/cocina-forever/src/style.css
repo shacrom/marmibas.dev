@@ -864,6 +864,16 @@ body:not([data-tab='recetas']) .controls .recipe-only {
   white-space: nowrap;
 }
 
+.sales-check h3 {
+  margin: 22px 0 8px;
+  color: var(--gold-soft);
+  font-size: 15px;
+}
+
+.sales-check td .tag {
+  cursor: help;
+}
+
 .small {
   font-size: 11.5px;
 }

@@ -197,6 +197,9 @@ on the page to use them. Without logging in the page works exactly as before (lo
   `__proto__` are rejected.
 - `GET /api/me`, `GET /api/me/data` (ETag, 304 when unchanged), `PUT /api/me/settings` need the
   session. Umbral data is never part of these responses.
+- `GET /api/me/sales?house=&faction=` (session) contrasts our snapshot-diff sales estimate with the
+  owner's real sales from the Libro (`src/core/salescheck.ts`): per-dish rates and hour counts
+  only, shown in 📊 Estadísticas → «Ventas/día: contraste» next to Umbral/TSM's sold per day.
 - Page (`src/ui/account.ts`): **🔑 Entrar**; once logged in it polls `/api/me/data` every 30 s and on
   focus, shows `Sincronizado: recetas HH:MM · escaneo HH:MM · libro HH:MM`, and when the PC brings
   new data it rebuilds the plan with ✨ Sugerir's logic (`Plan actualizado HH:MM (datos de tu PC
