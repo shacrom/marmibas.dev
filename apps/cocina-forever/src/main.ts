@@ -525,7 +525,7 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
 }
 
 /**
- * Under «Vender desde»: is the dish selling dear or cheap right now against its usual price
+ * Under «Precio venta»: is the dish selling dear or cheap right now against its usual price
  * (median of this house's hourly history)? 🟢 = dear, a good moment to sell; 🔴 = cheap.
  */
 function sellHtml(r: RecipeRow): string {
@@ -567,7 +567,7 @@ function syncTotals(product?: number): void {
         }
       };
       set('cost', 'num muted', moneyHtml(costPerDish(row)) + ingredientsHtml(row, priceContext()));
-      set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)) + sellHtml(row));
+      set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
       set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
     }
@@ -621,8 +621,8 @@ function renderTable(): void {
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
-        <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}${sellHtml(r)}</td>
-        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${wallHtml(r)}</td>
+        <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
+        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`;
