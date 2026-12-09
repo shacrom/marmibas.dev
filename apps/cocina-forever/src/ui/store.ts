@@ -51,6 +51,7 @@ export interface UiState {
   statsPj: string;
   statsRange: StatsRange;
   statsMaterials: 'zero' | 'market';
+  alertsOpen: boolean;
 }
 
 /**
@@ -90,6 +91,7 @@ export const DEFAULT_STATE: UiState = {
   statsPj: '',
   statsRange: 'all',
   statsMaterials: 'zero',
+  alertsOpen: true,
 };
 
 const KEY = 'cocina-forever:v1';

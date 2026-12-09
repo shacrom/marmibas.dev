@@ -35,6 +35,7 @@ import {
 import { ladderCost, wallUnits } from './core/depth.js';
 import { MIN_SAMPLES, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { publishAdvice, recipePaybackDays } from './core/publish.js';
+import { alerts } from './core/alerts.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
@@ -101,6 +102,7 @@ let confirmClear = false;
 type Tab = 'recetas' | 'estadisticas' | 'graficos' | 'materias';
 /** «Materias primas»: ingredients of every recipe instead of only the known ones. */
 let materialsAll = false;
+let alertsExpanded = false;
 let tab: Tab = 'recetas';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -665,6 +667,27 @@ function visibleRows(): RecipeRow[] {
 
 function renderTable(): void {
   const ctx = priceContext();
+  computeRows();
+  const alertRows = data ? alerts({
+    recipes: data.recipes,
+    rows: rowsCache,
+    known: new Set(knownFor(state).keys()),
+    ctx,
+    trends: data.trends?.items,
+    settings: settings(),
+    libro: ownerUser ? libro : null,
+    nameOf: (id) => nameOf(id).es,
+  }) : [];
+  const shownAlerts = alertsExpanded ? alertRows : alertRows.slice(0, 8);
+  const alertHtml = alertRows.length ? `<section class="alerts" aria-label="Avisos">
+    <button id="alertsToggle" class="alerts-title" type="button" aria-expanded="${state.alertsOpen}">🔔 Avisos <span class="muted">(${alertRows.length})</span> <span aria-hidden="true">${state.alertsOpen ? '▾' : '▸'}</span></button>
+    <div class="alerts-list" ${state.alertsOpen ? '' : 'hidden'}>${shownAlerts.map((a) => {
+      const body = a.parts.map((part) => typeof part === 'string'
+        ? esc(part).replace(esc(nameOf(a.id).es), itemLink(a.id))
+        : moneyHtml(part.money)).join('');
+      return `<div class="alert-row">${icon(a.id)}<span>${a.icon} ${body}</span></div>`;
+    }).join('')}${alertRows.length > 8 ? `<button id="alertsMore" class="link" type="button">${alertsExpanded ? 'Mostrar menos' : `y ${alertRows.length - 8} más`}</button>` : ''}</div>
+  </section>` : '';
   const rows = visibleRows()
     .sort((a, b) => {
       const va = sortValue(a, state.sort.key);
@@ -720,7 +743,7 @@ function renderTable(): void {
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="13" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
+    ? `${alertHtml}<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="13" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
   syncTickAll();
 }
@@ -1686,7 +1709,14 @@ function bind(): void {
   }
 
   $('#recipes').addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).id === 'makeAll') return;
+    const target = e.target as HTMLElement;
+    if (target.id === 'alertsToggle' || target.id === 'alertsMore') {
+      if (target.id === 'alertsMore') alertsExpanded = !alertsExpanded;
+      else { state.alertsOpen = !state.alertsOpen; persist(); }
+      renderTable();
+      return;
+    }
+    if (target.id === 'makeAll') return;
     const th = (e.target as HTMLElement).closest('th[data-sort]') as HTMLElement | null;
     if (!th) return;
     const key = th.dataset.sort as SortKey;
