@@ -11,7 +11,7 @@ export interface KnownEntry {
 
 export type StatsRange = '7' | '30' | 'all';
 
-const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'goldPerHour', 'total', 'cost', 'breakeven', 'price', 'spd', 'make'] as const;
+const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'goldPerHour', 'total', 'cost', 'breakeven', 'price', 'publish', 'spd', 'make'] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
 export interface UiState {

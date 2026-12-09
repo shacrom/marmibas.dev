@@ -131,6 +131,7 @@ export function relevantIds(recipes: Recipe[]): Set<number> {
   for (const r of recipes) {
     ids.add(r.product);
     for (const [id] of r.reagents) ids.add(id);
+    for (const id of r.taughtBy) ids.add(id);
   }
   return ids;
 }
