@@ -8,6 +8,8 @@
  *  - one that vanished while SHORT most likely expired, and a dear one (above the cheap cap) was
  *    most likely cancelled to undercut and relist: both are counted apart as gone unsold;
  *  - a stack whose quantity went down sold the difference;
+ *  - a vanished listing with an identical new twin (same item, quantity and unit price under a new
+ *    id) was relisted, not bought;
  *  - new auctions and unchanged ones add nothing.
  * Cancelling and relisting is very common (the first production hour counted about 40 % of all
  * listed Longjaw Mud Snapper as "vanished"), which is why only cheap listings count. A cheap
@@ -49,6 +51,11 @@ export interface DiffStats {
   short: number;
   dear: number;
   appeared: number;
+  /** Units listed in the older snapshot, and how many of its listings kept their id. */
+  prevUnits: number;
+  persisted: number;
+  /** Vanished units matched by an identical new listing (same item, quantity, unit price). */
+  relisted: number;
 }
 
 export const emptyStats = (): DiffStats => ({
@@ -60,6 +67,9 @@ export const emptyStats = (): DiffStats => ({
   short: 0,
   dear: 0,
   appeared: 0,
+  prevUnits: 0,
+  persisted: 0,
+  relisted: 0,
 });
 
 /** Per item: the unit price reached by the cheapest FLOOR_SHARE of its listed units. */
@@ -109,12 +119,26 @@ export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats 
   const now = new Map(next.map((l) => [l.id, l]));
   const before = new Set(prev.map((l) => l.id));
   const floor = floorPrices(prev);
+  // New listings by content: a vanished listing with an identical new twin was relisted (or
+  // re-identified by Blizzard), not bought.
+  const twins = new Map<string, number>();
+  const sig = (l: Listing) => `${l.item}:${l.qty}:${l.unit}`;
+  for (const n of next) {
+    if (before.has(n.id)) continue;
+    stats.appeared += n.qty;
+    twins.set(sig(n), (twins.get(sig(n)) ?? 0) + 1);
+  }
   const out = new Map<number, SaleCell>();
   for (const p of prev) {
+    stats.prevUnits += p.qty;
     const n = now.get(p.id);
     if (!n) {
+      const twin = twins.get(sig(p)) ?? 0;
       const cap = (floor.get(p.item) ?? 0) * CHEAP_FACTOR;
-      if (p.left === 'SHORT') {
+      if (twin > 0) {
+        twins.set(sig(p), twin - 1);
+        stats.relisted += p.qty;
+      } else if (p.left === 'SHORT') {
         add(out, p.item, 0, 0, 0, p.qty);
         stats.short += p.qty;
       } else if (p.unit > 0 && p.unit > cap) {
@@ -127,13 +151,15 @@ export function diffListings(prev: Listing[], next: Listing[], stats: DiffStats 
         else if (p.left === 'LONG') stats.vanishedLong += p.qty;
         else stats.vanishedVeryLong += p.qty;
       }
-    } else if (n.qty < p.qty) {
-      const sold = p.qty - n.qty;
-      add(out, p.item, sold, sold * p.unit, 1, 0);
-      stats.soldShrunk += sold;
+    } else {
+      stats.persisted++;
+      if (n.qty < p.qty) {
+        const sold = p.qty - n.qty;
+        add(out, p.item, sold, sold * p.unit, 1, 0);
+        stats.soldShrunk += sold;
+      }
     }
   }
-  for (const n of next) if (!before.has(n.id)) stats.appeared += n.qty;
   return out;
 }
 

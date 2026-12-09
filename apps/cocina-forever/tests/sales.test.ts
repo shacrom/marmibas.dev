@@ -43,13 +43,20 @@ describe('diffListings', () => {
     const stats = emptyStats();
     const out = diffListings(prev, [L(1, 7, 100, 10), L(9, 7, 4, 11)], stats);
     expect(out.get(7)).toEqual([1, 12, 1, 24]);
-    expect(stats).toEqual({ soldVanished: 1, vanishedMedium: 0, vanishedLong: 1, vanishedVeryLong: 0, soldShrunk: 0, short: 0, dear: 24, appeared: 4 });
+    expect(stats).toEqual({ soldVanished: 1, vanishedMedium: 0, vanishedLong: 1, vanishedVeryLong: 0, soldShrunk: 0, short: 0, dear: 24, appeared: 4, prevUnits: 125, persisted: 1, relisted: 0 });
     expect(floorPrices(prev).get(7)).toBe(10);
   });
 
   it('counts the shrink of a stack as sold at its unit price', () => {
     const out = diffListings([L(1, 200, 20, 15)], [L(1, 200, 12, 15)]);
     expect(out.get(200)).toEqual([8, 120, 1, 0]);
+  });
+
+  it('treats a vanished listing with an identical new twin as relisted, once per twin', () => {
+    const stats = emptyStats();
+    const out = diffListings([L(1, 8, 20, 50), L(2, 8, 20, 50)], [L(10, 8, 20, 50)], stats);
+    expect(out.get(8)).toEqual([20, 1000, 1, 0]);
+    expect(stats).toMatchObject({ relisted: 20, soldVanished: 20, appeared: 20, persisted: 0, prevUnits: 40 });
   });
 
   it('ignores new auctions and unchanged ones', () => {

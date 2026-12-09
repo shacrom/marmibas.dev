@@ -222,18 +222,20 @@ or endpoints are used.
   price reached by its cheapest 10 % of listed units in the older snapshot) that vanished with
   MEDIUM, LONG or VERY_LONG time left was sold (its quantity); one that vanished while SHORT
   probably expired and a dear one was probably cancelled to undercut and relist, so both count as
-  gone unsold; a stack whose quantity went down sold the difference; new auctions add nothing; a
+  gone unsold; a vanished listing with an identical new twin (same item, quantity and unit price under
+  a new id) was relisted, not bought; a stack whose quantity went down sold the difference; new auctions add nothing; a
   repeated snapshot is ignored and snapshots more than 2 h 15 min apart are not diffed (they only
   become the new baseline). Relisting is common: counting every vanished listing (v1) gave about
   40 % of all listed Longjaw Mud Snapper per hour, hence the cheap rule. A cancelled cheap listing
   still looks like a sale: accepted noise. `/api/refresh` reports per house the interval seconds
-  and unit totals (sold vanished, sold from stacks, expired, dear, appeared).
-- Private Blob documents: `sales/v2/state/{house}.json` (last snapshot: auction id, item,
-  quantity, unit price, time left), `sales/v2/days/YYYY-MM-DD.json` (per house, item and UTC hour:
+  and unit totals (sold vanished by time left, sold from stacks, expired, dear, relisted, appeared,
+  units listed before and listings that kept their id).
+- Private Blob documents: `sales/v3/state/{house}.json` (last snapshot: auction id, item,
+  quantity, unit price, time left), `sales/v3/days/YYYY-MM-DD.json` (per house, item and UTC hour:
   units sold, copper traded, sale events, units gone unsold, plus the seconds of snapshot interval
-  each hour covers) and `sales/v2/summary.json` (sold per day over 7 days and 24 h, gold and events
+  each hour covers) and `sales/v3/summary.json` (sold per day over 7 days and 24 h, gold and events
   per day, hour-of-day and day-of-week profiles for later charts). Rates divide by covered time, so
-  a missed hour never reads as "no sales". The v1 documents are no longer read.
+  a missed hour never reads as "no sales". The v1/v2 documents overcounted relists and are no longer read.
 - `/api/data` adds only the derived `ownSales` (`{ house, hours, at, items: { id: [7 d, 24 h] } }`).
   The page uses it once it covers 24 h: **Ventas/día** shows our 7-day value with a small ◆ and the
   tooltip "Estimación propia (fotos horarias de Blizzard)", and the market limit per dish uses it;
