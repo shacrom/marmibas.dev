@@ -1,6 +1,7 @@
 /**
  * Private API handlers. Dependencies are injected so tests run them against memory stores:
  *   POST /api/sync           Bearer COCINA_SYNC_TOKEN, the PC client's upload
+ *   GET  /api/addon          Bearer COCINA_SYNC_TOKEN, data for the in-game add-on (server/addon.ts)
  *   POST /api/login          {user, password} → session cookie
  *   POST /api/logout
  *   GET  /api/me             {user} or 401
@@ -8,7 +9,8 @@
  *   PUT  /api/me/settings    the page's settings (session)
  */
 import { STATIC_DATA } from '../src/data/static-data.js';
-import type { Recipe, StaticData } from '../src/core/types.js';
+import type { DataPayload, Recipe, StaticData } from '../src/core/types.js';
+import { buildAddonData, ownerSettings } from './addon.js';
 import {
   checkBearer,
   checkLogin,
@@ -22,6 +24,7 @@ import {
 import { BodyTooLarge, clientIp, error, json, mediaType, readBody } from './http.js';
 import { clearAttempts, emptyLimits, reserveAttempt, type LimitStore } from './ratelimit.js';
 import { scanReadings, type Reading } from './history.js';
+import type { DataQuery } from './umbral.js';
 import { parseSettings, SettingsError } from './settings.js';
 import { memoryDoc, StoreConflict, updateState, type StateStore, type SyncedState } from './store.js';
 import { applyUpload, MAX_BODY_BYTES, parseUpload, UploadError } from './sync.js';
@@ -35,6 +38,8 @@ export interface Deps {
   staticData: StaticData;
   /** Appends price readings to the private history; must never throw. */
   history: (readings: Reading[]) => Promise<unknown>;
+  /** Prices, recipes, depth and usual prices of one house, as GET /api/data serves them. */
+  payload: (q: DataQuery) => Promise<DataPayload>;
 }
 
 export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
@@ -49,6 +54,9 @@ export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
     recipes: async () => [],
     staticData: STATIC_DATA,
     history: async () => null,
+    payload: async () => {
+      throw new Error('no payload');
+    },
     ...overrides,
   };
 }
@@ -117,6 +125,26 @@ export async function syncUpload(request: Request, deps: Deps): Promise<Response
     return json({ ok: result.every((r) => r.status !== 'error'), files: result, at: now });
   } catch (err) {
     return failure(err, 'sync');
+  }
+}
+
+/** The in-game add-on's data (contract in DATOS.md of Libro de Subasta), for the PC client. */
+export async function addonData(request: Request, deps: Deps): Promise<Response> {
+  const denied = bearer(request, deps);
+  if (denied) return denied;
+  try {
+    const { state } = await deps.store().read();
+    const s = ownerSettings(state);
+    let payload: DataPayload;
+    try {
+      payload = await deps.payload({ region: s.region, ruleset: s.ruleset, faction: s.faction });
+    } catch (err) {
+      console.error('addon payload', err instanceof Error ? err.message : err);
+      return error('No se pudieron leer los precios. Prueba en unos minutos.', 502);
+    }
+    return json(buildAddonData({ payload, state, staticData: deps.staticData, now: deps.now() }));
+  } catch (err) {
+    return failure(err, 'addon');
   }
 }
 

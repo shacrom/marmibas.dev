@@ -2,9 +2,11 @@
 /**
  * Cocina Forever sync client.
  *   node cocina-sync.mjs setup --wtf "<WoW>/_forever_/WTF" [--server https://…]   (token: asked hidden or COCINA_SYNC_TOKEN)
- *   node cocina-sync.mjs sync [--force]   upload the changed files now
+ *   node cocina-sync.mjs sync [--force]   upload the changed files now, then write the game data
  *   node cocina-sync.mjs watch            keep uploading after every /reload or logout
  *   node cocina-sync.mjs status           what was uploaded and when
+ * After uploading, it downloads GET /api/addon and writes the add-on LibroDeSubastaDatos
+ * (<WoW>/_forever_/Interface/AddOns/LibroDeSubastaDatos) that Libro de Subasta reads in game.
  * Config: ~/.cocina-forever/config.json (token included; never commit it).
  */
 import { watch as fsWatch } from 'node:fs';
@@ -13,6 +15,7 @@ import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   accountRoot,
+  addonDue,
   checkServer,
   configDir,
   debounce,
@@ -22,6 +25,7 @@ import {
   loadConfig,
   readJson,
   syncOnce,
+  updateAddonData,
   writeJson,
 } from './lib.mjs';
 
@@ -78,9 +82,16 @@ async function setup(opts) {
 
 async function sync(opts) {
   const config = await loadConfig();
-  const r = await syncOnce({ config, force: Boolean(opts.force), log });
-  log(`Sincronizado: ${r.uploaded} subidos, ${r.skipped} sin cambios${r.errors.length ? `, ${r.errors.length} errores` : ''}`);
-  if (r.errors.length) process.exitCode = 1;
+  try {
+    const r = await syncOnce({ config, force: Boolean(opts.force), log });
+    log(`Sincronizado: ${r.uploaded} subidos, ${r.skipped} sin cambios${r.errors.length ? `, ${r.errors.length} errores` : ''}`);
+    if (r.errors.length) process.exitCode = 1;
+  } catch (err) {
+    log(`✗ ${err.message}`);
+    process.exitCode = 1;
+  }
+  // The game data never fails the upload: it only logs its own line.
+  await updateAddonData({ config, log });
 }
 
 async function status() {
@@ -103,12 +114,21 @@ async function status() {
 async function watchMode() {
   const config = await loadConfig();
   const root = await accountRoot(config.wtf);
+  let addonAt = 0;
   const run = async () => {
+    let uploaded = 0;
     try {
       const r = await syncOnce({ config, log });
+      uploaded = r.uploaded;
       if (r.uploaded || r.errors.length) log(`Pasada: ${r.uploaded} subidos${r.errors.length ? `, ${r.errors.length} errores` : ''}`);
     } catch (err) {
       log(`✗ ${err.message}`);
+    }
+    // Data for the game after each upload, else every 15 minutes (the web's prices change hourly).
+    const now = Math.floor(Date.now() / 1000);
+    if (addonDue(addonAt, uploaded, now)) {
+      addonAt = now;
+      await updateAddonData({ config, log, quiet: true });
     }
   };
   const trigger = debounce(run, DEBOUNCE_MS);
