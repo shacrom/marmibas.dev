@@ -8,8 +8,6 @@ import {
   shoppingList,
   suggest,
   SUGGEST_DISHES,
-  WORTH_BATCHES,
-  worthAt,
   tickedPlan,
   tickedProfit,
   totalProfit,
@@ -24,6 +22,7 @@ import {
   type ShoppingList,
   unitPrice,
 } from './core/calc.js';
+import { planner, PLANNER_OVERHEAD } from './core/planner.js';
 import {
   appNameIndex,
   emptyLibro,
@@ -329,7 +328,7 @@ function renderHeader(): void {
       ${filtersActive(state) ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
       <span class="ctl-buttons recipe-only">
         <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
-        <span class="worth" role="group" aria-label="Rentables a">Rentables a ${WORTH_BATCHES.map((n) => `<button class="btn worth-btn" type="button" data-worth="${n}" title="Pone ${n} en «Hacer» de cada plato que sigue dejando beneficio haciendo ${n} recetas (ingredientes al precio medio de lo que hay que comprar) y que se vende al menos ${num(state.minSoldPerDay)} al día">${n}</button>`).join('')}</span>
+        <span class="worth">Planificar: <input id="planBudget" type="number" min="0" step="0.01" value="${state.budgetGold ?? ''}" placeholder="oro" aria-label="Presupuesto de oro"> o · <input id="planHours" type="number" min="0.25" max="24" step="0.25" value="${state.planHours}" aria-label="Horas para cocinar"> h <button id="plan" class="btn" type="button">Planificar</button></span>
         <button id="clear" class="btn" type="button">Vaciar</button>
       </span>
     </div>
@@ -445,6 +444,8 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
       return r.oven ? 1 : 0;
     case 'profit':
       return r.profit ?? -Infinity;
+    case 'goldPerHour':
+      return (r.profit ?? -Infinity) * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD);
     case 'total':
       return totalProfit(r.profit, state.plan[r.product] ?? 0) ?? -Infinity;
     case 'cost':
@@ -473,6 +474,7 @@ const COLUMNS: [SortKey, string, string][] = [
   ['breakeven', 'Vender desde', 'num'],
   ['price', 'Precio venta', 'num'],
   ['profit', 'Beneficio/receta', 'num'],
+  ['goldPerHour', 'Oro/hora', 'num'],
   ['total', 'Ganancia total', 'num'],
 ];
 
@@ -493,7 +495,7 @@ function totalCell(total: number | null): string {
 /** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
 function tickedTotalFoot(): string {
   const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
-  return `<tfoot><tr class="ticked-total"><td colspan="11" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
+  return `<tfoot><tr class="ticked-total"><td colspan="12" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
 }
 
 const COST_TITLE =
@@ -657,13 +659,14 @@ function renderTable(): void {
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
+        <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`;
     })
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="12" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
+    ? `<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="13" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
   syncTickAll();
 }
@@ -1476,6 +1479,12 @@ function setupTips(): void {
 // ---------------------------------------------------------------- events
 
 function numberInput(id: string, value: string): void {
+  if (id === 'planBudget') id = 'budgetGold';
+  if (id === 'planHours') {
+    const n = Number(value);
+    if (Number.isFinite(n)) state.planHours = Math.max(0.25, Math.min(24, n));
+    return;
+  }
   if (id === 'maxPerDish' || id === 'budgetGold') {
     // Optional fields: empty (or not a positive number) clears them.
     const n = Number(value);
@@ -1517,18 +1526,17 @@ function bind(): void {
   });
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.dataset.worth) {
-      const n = Number(t.dataset.worth);
-      const picks = worthAt(rowsCache, n, {
+    if (t.id === 'plan') {
+      const picks = planner(rowsCache, { budget: state.budgetGold === null ? null : Math.round(state.budgetGold * 10000), hours: state.planHours, rules: {
         minSoldPerDay: state.minSoldPerDay,
+        minCrafts: state.minCrafts,
         ctx: priceContext(),
         fee: settings().fee,
+        settings: settings(),
         trends: data?.trends?.items,
-      });
-      state.plan = Object.fromEntries(picks);
-      flash = picks.size
-        ? `${picks.size} platos dejan beneficio haciendo ${num(n)} recetas`
-        : `Ningún plato que sepas se vende ${num(state.minSoldPerDay)} o más al día y deja beneficio haciendo ${num(n)} recetas`;
+      } });
+      state.plan = Object.fromEntries(picks.crafts);
+      flash = `Plan: ${picks.crafts.size} platos · ${num(picks.totalCrafts)} recetas · inversión ${num(picks.investment / 10000, 2)} o · beneficio ~${num(picks.profit / 10000, 2)} o · ${num(picks.goldPerHour / 10000, 2)} o/h (limita: ${picks.limitedBy})`;
       persist();
       renderAll();
     } else if (t.id === 'suggest') {
