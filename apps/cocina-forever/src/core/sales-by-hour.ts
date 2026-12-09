@@ -17,6 +17,6 @@ export function salesByHour(ventas: Libro['ventas'], tz = 'Europe/Madrid', now =
     const day = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].indexOf(parts.find((p) => p.type === 'weekday')?.value ?? '');
     s.hours[hour] = (s.hours[hour] ?? 0) + v.cant; if (day >= 0) s.weekdays[day] = (s.weekdays[day] ?? 0) + v.cant; s.units += v.cant;
   }
-  for (const s of out.values()) { let best = -1; for (let h = 0; h < 24; h++) { const n = [0,1,2].reduce((a, d) => a + (s.hours[(h+d)%24] ?? 0), 0); if (n > best) { best = n; s.bestStart = h; s.bestEnd = (h+3)%24; } } }
+  for (const s of out.values()) { let best = -1; for (let h = 0; h < 24; h++) { const n = [0,1,2].reduce((a, d) => a + (s.hours[(h+d)%24] ?? 0), 0); const firstHourSales = s.hours[h] ?? 0; const bestFirstHourSales = s.hours[s.bestStart] ?? 0; if (n > best || (n === best && firstHourSales > bestFirstHourSales)) { best = n; s.bestStart = h; s.bestEnd = (h+3)%24; } } }
   return [...out.values()].sort((a,b) => b.units-a.units);
 }

@@ -21,6 +21,7 @@ import {
 import { planner, PLANNER_OVERHEAD } from '../src/core/planner.js';
 import { appNameIndex } from '../src/core/libro.js';
 import { salesPaces } from '../src/core/limit.js';
+import { salesByHour } from '../src/core/sales-by-hour.js';
 import { buildPriceContext } from '../src/core/plan.js';
 import { pickRealm } from '../src/core/scan.js';
 import { MIN_SAMPLES, recipeIngredientsVerdict, SOLID_SAMPLES } from '../src/core/trends.js';
@@ -69,6 +70,7 @@ export interface AddonRecipe {
   publicar?: { precio: number; dia: number; esperar?: true };
   recetaCoste?: number;
   recetaDias?: number;
+  mejorHora?: [number, number];
 }
 
 /** JSON shape of `LibroDeSubastaWeb` (absent fields are nil in Lua). Keys of maps are item ids. */
@@ -152,6 +154,9 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
   const paces = state.libro
     ? salesPaces(state.libro.libro, { character, now, appNames: appNameIndex(staticData.items) })
     : undefined;
+  const hourSales = state.libro
+    ? salesByHour(state.libro.libro.ventas, 'Europe/Madrid', now * 1000)
+    : undefined;
   const rows = buildRows({
     recipes: payload.recipes,
     known,
@@ -223,6 +228,10 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       publicar: publish ? { precio: publish.precio, dia: publish.dia, ...(publish.esperar ? { esperar: true as const } : {}) } : undefined,
       recetaCoste: int(recipePrice),
       recetaDias: recipeDays === undefined ? undefined : round2(recipeDays),
+      mejorHora: (() => {
+        const sale = hourSales?.find((entry) => entry.id === r.product && entry.units >= 50);
+        return sale ? [sale.bestStart, sale.bestEnd] as [number, number] : undefined;
+      })(),
     });
   }
 

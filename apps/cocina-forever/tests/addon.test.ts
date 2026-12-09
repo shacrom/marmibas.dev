@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildAddonData, ownerCharacter } from '../server/addon.js';
+import { emptyLibro } from '../src/core/libro.js';
 import { addonData, defaultDeps } from '../server/routes.js';
 import { DEFAULT_OWNER_SETTINGS } from '../server/settings.js';
 import { emptyState, memoryStore, type SyncedState } from '../server/store.js';
@@ -77,6 +78,18 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect('plan' in d).toBe(false);
   });
 
+  it('includes the best sale window when the dish has at least 50 units in the last 28 days', () => {
+    const libro = emptyLibro();
+    libro.ventas = [{ id: 7676, cant: 50, bruto: 5000, comision: 250, t: Date.parse('2027-01-14T18:00:00Z') / 1000, pj: 'Ana' }];
+    expect(build(payload(), state({ libro: { mtime: NOW, syncedAt: NOW, libro } })).recetas[7676]?.mejorHora).toEqual([19, 22]);
+  });
+
+  it('omits the best sale window with too few units or no libro', () => {
+    const libro = emptyLibro();
+    libro.ventas = [{ id: 7676, cant: 49, bruto: 4900, comision: 245, t: Date.parse('2027-01-14T18:00:00Z') / 1000, pj: 'Ana' }];
+    expect(build(payload(), state({ libro: { mtime: NOW, syncedAt: NOW, libro } })).recetas[7676]?.mejorHora).toBeUndefined();
+    expect(build(payload(), emptyState()).recetas[7676]?.mejorHora).toBeUndefined();
+  });
   it('uses the owner budget and planning hours in the v2 planificador', () => {
     const d = build(payload(), state({ settings: { ...DEFAULT_OWNER_SETTINGS, character: 'Ana', budgetGold: 25, planHours: 1 } }));
     expect(d.planificador.oro).toBe(250_000);
