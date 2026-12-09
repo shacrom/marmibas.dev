@@ -9,8 +9,10 @@ import type { TrendPoint } from './types.js';
 /** At or below this share of the usual price it is cheap; at or above CHEAP's mirror, dear. */
 export const CHEAP_RATIO = 0.9;
 export const DEAR_RATIO = 1.1;
-/** Readings needed before the median is trusted (about a day of hourly snapshots). */
-export const MIN_SAMPLES = 24;
+/** Readings needed before the median is used (hours of hourly snapshots). */
+export const MIN_SAMPLES = 6;
+/** Readings for a well-founded median (about a day); fewer are shown as «pocos datos». */
+export const SOLID_SAMPLES = 24;
 
 export type PriceStatus = 'barato' | 'normal' | 'caro' | 'sin-datos';
 
@@ -20,23 +22,21 @@ export interface PriceVerdict {
   ratio: number | null;
   /** The price it was compared with (copper), or null. */
   ref: number | null;
-  /** Where the reference comes from: our history, or Umbral's average sale while history is short. */
-  refFrom: 'historial' | 'media' | null;
+  /** Readings behind the reference (0 = none). */
+  samples: number;
 }
 
 /**
- * Verdict for a current price. The history's median is used once it has MIN_SAMPLES readings;
- * before that, the average sale price (`avg`, Umbral) stands in when there is one.
+ * Verdict for a current price against the history's median, once it has MIN_SAMPLES readings.
+ * Umbral's average sale is not used: it is region-wide (TSM) and can be far from this house.
  */
-export function priceVerdict(current: number | null, trend: TrendPoint | undefined, avg: number | null | undefined): PriceVerdict {
-  const fromHistory = trend && trend[5] >= MIN_SAMPLES && trend[0] > 0 ? trend[0] : null;
-  const ref = fromHistory ?? (avg && avg > 0 ? avg : null);
-  if (current === null || current <= 0 || ref === null) {
-    return { status: 'sin-datos', ratio: null, ref, refFrom: ref === null ? null : fromHistory ? 'historial' : 'media' };
-  }
+export function priceVerdict(current: number | null, trend: TrendPoint | undefined): PriceVerdict {
+  const samples = trend?.[5] ?? 0;
+  const ref = trend && samples >= MIN_SAMPLES && trend[0] > 0 ? trend[0] : null;
+  if (current === null || current <= 0 || ref === null) return { status: 'sin-datos', ratio: null, ref, samples };
   const ratio = current / ref;
   const status: PriceStatus = ratio <= CHEAP_RATIO ? 'barato' : ratio >= DEAR_RATIO ? 'caro' : 'normal';
-  return { status, ratio, ref, refFrom: fromHistory ? 'historial' : 'media' };
+  return { status, ratio, ref, samples };
 }
 
 export interface PaidSummary {

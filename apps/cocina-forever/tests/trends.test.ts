@@ -70,21 +70,22 @@ describe('priceVerdict', () => {
   const trend = (med: number, n = MIN_SAMPLES): TrendPoint => [med, med - 10, med + 10, med - 20, med + 20, n, NOW];
 
   it('marks cheap, normal and dear against the usual price', () => {
-    expect(priceVerdict(90, trend(100), null)).toMatchObject({ status: 'barato', refFrom: 'historial', ref: 100 });
-    expect(priceVerdict(105, trend(100), null).status).toBe('normal');
-    expect(priceVerdict(110, trend(100), null).status).toBe('caro');
+    expect(priceVerdict(90, trend(100))).toMatchObject({ status: 'barato', ref: 100, samples: MIN_SAMPLES });
+    expect(priceVerdict(105, trend(100)).status).toBe('normal');
+    expect(priceVerdict(110, trend(100)).status).toBe('caro');
   });
 
-  it("falls back to Umbral's average sale while the history is short", () => {
-    expect(priceVerdict(130, trend(100, MIN_SAMPLES - 1), 200)).toMatchObject({ status: 'barato', refFrom: 'media', ref: 200 });
-    expect(priceVerdict(130, undefined, 0)).toMatchObject({ status: 'sin-datos', ref: null, refFrom: null });
-    expect(priceVerdict(null, trend(100), null)).toMatchObject({ status: 'sin-datos', ref: 100 });
+  it("does not judge without enough history, never against Umbral's region-wide average", () => {
+    expect(priceVerdict(2000, trend(1894, MIN_SAMPLES - 1))).toMatchObject({ status: 'sin-datos', ref: null });
+    expect(priceVerdict(2000, trend(1894, 16))).toMatchObject({ status: 'normal', ref: 1894, samples: 16 });
+    expect(priceVerdict(130, undefined)).toMatchObject({ status: 'sin-datos', ref: null, samples: 0 });
+    expect(priceVerdict(null, trend(100))).toMatchObject({ status: 'sin-datos', ref: 100 });
   });
 
   it('orders cheap first, cheapest ratio first', () => {
-    const a = priceVerdict(80, trend(100), null);
-    const b = priceVerdict(85, trend(100), null);
-    const c = priceVerdict(150, trend(100), null);
+    const a = priceVerdict(80, trend(100));
+    const b = priceVerdict(85, trend(100));
+    const c = priceVerdict(150, trend(100));
     const list = [c, b, a].sort((x, y) => verdictOrder(x)[0] - verdictOrder(y)[0] || verdictOrder(x)[1] - verdictOrder(y)[1]);
     expect(list).toEqual([a, b, c]);
   });

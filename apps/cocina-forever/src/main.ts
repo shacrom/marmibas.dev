@@ -32,7 +32,7 @@ import {
   type Libro,
 } from './core/libro.js';
 import { ladderCost, wallUnits } from './core/depth.js';
-import { MIN_SAMPLES, paidPrices, priceVerdict, verdictOrder, type PriceVerdict } from './core/trends.js';
+import { MIN_SAMPLES, paidPrices, priceVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
@@ -957,7 +957,7 @@ function renderMaterials(): void {
     const isVendor = vendor !== undefined && vendor > 0 && (!ah || vendor <= ah.price);
     const current = ah && !ah.outlier ? ah.price : null;
     const trend = trends?.items[String(id)];
-    const verdict = priceVerdict(current, trend, ctx.prices[id]?.avg);
+    const verdict = priceVerdict(current, trend);
     return { id, ah, vendor: isVendor ? vendor : null, current, trend, verdict, bulk: ladderCost(ctx.depth?.items[String(id)], MATERIALS_BULK), paid: paid.get(id) };
   });
   rows.sort((a, b) => {
@@ -984,7 +984,7 @@ function renderMaterials(): void {
       const status = r.vendor
         ? '<span class="tag">Vendedor</span>'
         : `<span class="tag price-${v.status}" title="${
-            v.ref === null ? 'Sin precio de referencia todavía' : `Comparado con ${v.refFrom === 'historial' ? 'su precio habitual' : 'la venta media de Umbral (aún hay poco historial)'}`
+            v.ref === null ? `Aún no hay ${MIN_SAMPLES} lecturas de su precio` : `Comparado con su precio habitual (${v.samples} lecturas)`
           }">${VERDICT_LABEL[v.status]}</span>${v.ratio !== null ? ` <small>${ratioText(v.ratio)}</small>` : ''}`;
       const t = r.trend;
       return `<tr>
@@ -992,8 +992,8 @@ function renderMaterials(): void {
         <td>${status}</td>
         <td class="num">${r.vendor ? money(r.vendor) : r.current !== null ? money(r.current) : '—'}</td>
         <td class="num">${r.vendor ? '—' : r.bulk ? `${money(Math.round(r.bulk.avg))}${r.bulk.short ? ' <small class="neg" title="No hay tantas a la venta">faltan</small>' : ''}` : '—'}</td>
-        <td class="num">${r.vendor ? '—' : v.ref !== null ? `${money(v.ref)}${v.refFrom === 'media' ? ' <small class="muted" title="Venta media de Umbral: aún hay poco historial propio">media</small>' : ''}` : '—'}</td>
-        <td class="num">${!r.vendor && t && t[5] >= MIN_SAMPLES ? `${money(t[1])} – ${money(t[2])}` : '—'}</td>
+        <td class="num">${r.vendor ? '—' : v.ref !== null ? `${money(v.ref)}${v.samples < SOLID_SAMPLES ? ` <small class="muted" title="Solo ${v.samples} lecturas: se irá afinando">pocos datos</small>` : ''}` : '—'}</td>
+        <td class="num">${!r.vendor && t && t[5] >= SOLID_SAMPLES ? `${money(t[1])} – ${money(t[2])}` : '—'}</td>
         <td class="num muted">${!r.vendor && t ? `${money(t[3])} – ${money(t[4])}` : '—'}</td>
         <td class="num">${paidCell(r)}</td>
         <td class="small">${dishes(r.id)}</td>
@@ -1009,8 +1009,8 @@ function renderMaterials(): void {
   );
   const since = trends ? Math.min(...Object.values(trends.items).map((t) => t[6]).filter((x) => x > 0)) : 0;
   const historyNote = trends
-    ? `Precio habitual = mediana del precio mínimo de la subasta, leída cada hora durante los últimos ${trends.days} días (historial desde el ${esc(dateLocal(since))}). Rango normal = la mitad central de esas lecturas. Hasta tener ${MIN_SAMPLES} lecturas se compara con la venta media de Umbral.`
-    : 'Aún no hay historial de precios: se compara con la venta media de Umbral.';
+    ? `Precio habitual = mediana del precio mínimo de la subasta, leída cada hora durante los últimos ${trends.days} días (historial desde el ${esc(dateLocal(since))}). Rango normal = la mitad central de esas lecturas (desde ${SOLID_SAMPLES}). Con menos de ${MIN_SAMPLES} lecturas no se juzga.`
+    : 'Aún no hay historial de precios: se irá llenando cada hora.';
   el.innerHTML = `<h2>🧺 Materias primas</h2>
     <div class="stats-bar">
       <label class="check"><input type="checkbox" id="materialsAll" ${materialsAll ? 'checked' : ''}> Ingredientes de todas las recetas (no solo las que sé)</label>
