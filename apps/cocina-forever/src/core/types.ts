@@ -71,6 +71,22 @@ export interface DataPayload {
   ownSales?: OwnSales;
   /** Units listed per price (Blizzard's last snapshot), when available. */
   depth?: MarketDepth;
+  /** Usual price of each ingredient over the last days, when the history has it. */
+  trends?: PriceTrends;
+}
+
+/**
+ * Ingredient price summary over the last days, in copper:
+ * [median, 25th percentile, 75th percentile, lowest, highest, samples, first sample (unix s)].
+ */
+export type TrendPoint = [med: number, p25: number, p75: number, low: number, high: number, n: number, since: number];
+
+export interface PriceTrends {
+  /** When it was computed (unix seconds). */
+  at: number;
+  /** Days summarised. */
+  days: number;
+  items: Record<string, TrendPoint>;
 }
 
 export interface ItemName {

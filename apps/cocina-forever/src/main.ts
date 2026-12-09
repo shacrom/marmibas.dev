@@ -16,6 +16,7 @@ import {
   fillPlan,
   costPerDish,
   breakEvenPrice,
+  ahPrice,
   type PriceContext,
   type RecipeRow,
   type Settings,
@@ -30,7 +31,8 @@ import {
   mergeLibro,
   type Libro,
 } from './core/libro.js';
-import { wallUnits } from './core/depth.js';
+import { ladderCost, wallUnits } from './core/depth.js';
+import { MIN_SAMPLES, paidPrices, priceVerdict, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
@@ -90,7 +92,9 @@ let priceSources: Record<string, PriceSource> = {};
 let libro: Libro = emptyLibro();
 let libroLoaded = false;
 let confirmClear = false;
-type Tab = 'recetas' | 'estadisticas' | 'graficos';
+type Tab = 'recetas' | 'estadisticas' | 'graficos' | 'materias';
+/** «Materias primas»: ingredients of every recipe instead of only the known ones. */
+let materialsAll = false;
 let tab: Tab = 'recetas';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -196,6 +200,12 @@ function timeUtc(unix: number): string {
   if (!unix) return '—';
   const d = new Date(unix * 1000);
   return d.toLocaleString('es-ES', { timeZone: 'UTC', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC';
+}
+
+/** Local day and time, e.g. «09/12 13:20». */
+function dateLocal(unix: number): string {
+  if (!unix) return '—';
+  return new Date(unix * 1000).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function timeLocal(unix: number): string {
@@ -683,7 +693,7 @@ function renderAll(): void {
 
 function tabFromHash(): Tab {
   const h = location.hash.replace('#', '');
-  return h === 'estadisticas' || h === 'graficos' ? h : 'recetas';
+  return h === 'estadisticas' || h === 'graficos' || h === 'materias' ? h : 'recetas';
 }
 
 function renderTabs(): void {
@@ -696,8 +706,10 @@ function renderTabs(): void {
   $('#tab-recetas').hidden = tab !== 'recetas';
   $('#tab-estadisticas').hidden = tab !== 'estadisticas';
   $('#tab-graficos').hidden = tab !== 'graficos';
+  $('#tab-materias').hidden = tab !== 'materias';
   if (tab === 'estadisticas') renderStats();
   if (tab === 'graficos') renderCharts();
+  if (tab === 'materias') renderMaterials();
 }
 
 function statsOptions(): StatsOptions {
@@ -905,6 +917,120 @@ function renderCharts(): void {
       ${card('Ingresos, coste y pérdidas', `${totals}${s.nonDishSales ? `<p class="muted small">${nonDishNote(s.nonDishSales).trim()}</p>` : ''}`)}
       ${card('Real vs. estimado (por plato)', barChart(perDish, { valueLabel: 'Real', compareLabel: 'Estimado' }))}
     </div>`;
+}
+
+// ---------------------------------------------------------------- render: raw materials
+
+/** Bulk size priced in «Comprar N u.»: a typical purchase for a 100–200 recipe batch. */
+const MATERIALS_BULK = 200;
+
+const VERDICT_LABEL: Record<PriceVerdict['status'], string> = {
+  barato: '🟢 Barato',
+  normal: '🟡 Normal',
+  caro: '🔴 Caro',
+  'sin-datos': 'Sin datos',
+};
+
+function ratioText(ratio: number | null): string {
+  if (ratio === null) return '';
+  const p = Math.round((ratio - 1) * 100);
+  return p === 0 ? 'igual' : `${p > 0 ? '+' : '−'}${Math.abs(p)} %`;
+}
+
+function renderMaterials(): void {
+  const el = $('#tab-materias');
+  if (!data) {
+    el.innerHTML = '<h2>🧺 Materias primas</h2><p class="chart-empty">Cargando precios…</p>';
+    return;
+  }
+  const ctx = priceContext();
+  const known = knownFor(state);
+  const recipes = data.recipes.filter((r) => materialsAll || known.has(r.product));
+  const usedIn = new Map<number, number[]>();
+  for (const r of recipes) for (const [id] of r.reagents) usedIn.set(id, [...(usedIn.get(id) ?? []), r.product]);
+  const paid = paidPrices(libro.compras, state.statsPj || null);
+  const trends = data.trends;
+
+  const rows = [...usedIn.keys()].map((id) => {
+    const ah = ahPrice(ctx.prices[id]);
+    const vendor = ctx.vendor[id];
+    const isVendor = vendor !== undefined && vendor > 0 && (!ah || vendor <= ah.price);
+    const current = ah && !ah.outlier ? ah.price : null;
+    const trend = trends?.items[String(id)];
+    const verdict = priceVerdict(current, trend, ctx.prices[id]?.avg);
+    return { id, ah, vendor: isVendor ? vendor : null, current, trend, verdict, bulk: ladderCost(ctx.depth?.items[String(id)], MATERIALS_BULK), paid: paid.get(id) };
+  });
+  rows.sort((a, b) => {
+    if (!!a.vendor !== !!b.vendor) return a.vendor ? 1 : -1;
+    const [sa, ra] = verdictOrder(a.verdict);
+    const [sb, rb] = verdictOrder(b.verdict);
+    return sa - sb || ra - rb || nameOf(a.id).es.localeCompare(nameOf(b.id).es);
+  });
+
+  const dishes = (id: number) => {
+    const list = (usedIn.get(id) ?? []).map((p) => nameOf(p).es);
+    return `${esc(list.slice(0, 3).join(', '))}${list.length > 3 ? ` <span class="muted">+${list.length - 3}</span>` : ''}`;
+  };
+  const paidCell = (r: (typeof rows)[number]) => {
+    if (!r.paid) return '<span class="muted">—</span>';
+    const vs = r.verdict.ref ? ratioText(r.paid.avg / r.verdict.ref) : '';
+    const cls = r.verdict.ref ? (r.paid.avg / r.verdict.ref >= 1.1 ? 'neg' : r.paid.avg / r.verdict.ref <= 0.9 ? 'pos' : '') : '';
+    return `${money(r.paid.avg)}${vs ? ` <small class="${cls}">${vs}</small>` : ''}
+      <br><small class="muted">${num(r.paid.units)} u. · última ${money(r.paid.last)} el ${esc(dateLocal(r.paid.lastAt))}</small>`;
+  };
+  const body = rows
+    .map((r) => {
+      const v = r.verdict;
+      const status = r.vendor
+        ? '<span class="tag">Vendedor</span>'
+        : `<span class="tag price-${v.status}" title="${
+            v.ref === null ? 'Sin precio de referencia todavía' : `Comparado con ${v.refFrom === 'historial' ? 'su precio habitual' : 'la venta media de Umbral (aún hay poco historial)'}`
+          }">${VERDICT_LABEL[v.status]}</span>${v.ratio !== null ? ` <small>${ratioText(v.ratio)}</small>` : ''}`;
+      const t = r.trend;
+      return `<tr>
+        <td class="name">${icon(r.id)} ${itemLink(r.id)}</td>
+        <td>${status}</td>
+        <td class="num">${r.vendor ? money(r.vendor) : r.current !== null ? money(r.current) : '—'}</td>
+        <td class="num">${r.vendor ? '—' : r.bulk ? `${money(Math.round(r.bulk.avg))}${r.bulk.short ? ' <small class="neg" title="No hay tantas a la venta">faltan</small>' : ''}` : '—'}</td>
+        <td class="num">${r.vendor ? '—' : v.ref !== null ? `${money(v.ref)}${v.refFrom === 'media' ? ' <small class="muted" title="Venta media de Umbral: aún hay poco historial propio">media</small>' : ''}` : '—'}</td>
+        <td class="num">${!r.vendor && t && t[5] >= MIN_SAMPLES ? `${money(t[1])} – ${money(t[2])}` : '—'}</td>
+        <td class="num muted">${!r.vendor && t ? `${money(t[3])} – ${money(t[4])}` : '—'}</td>
+        <td class="num">${paidCell(r)}</td>
+        <td class="small">${dishes(r.id)}</td>
+      </tr>`;
+    })
+    .join('');
+  const counts = rows.reduce(
+    (acc, r) => {
+      if (!r.vendor) acc[r.verdict.status]++;
+      return acc;
+    },
+    { barato: 0, normal: 0, caro: 0, 'sin-datos': 0 } as Record<PriceVerdict['status'], number>
+  );
+  const since = trends ? Math.min(...Object.values(trends.items).map((t) => t[6]).filter((x) => x > 0)) : 0;
+  const historyNote = trends
+    ? `Precio habitual = mediana del precio mínimo de la subasta, leída cada hora durante los últimos ${trends.days} días (historial desde el ${esc(dateLocal(since))}). Rango normal = la mitad central de esas lecturas. Hasta tener ${MIN_SAMPLES} lecturas se compara con la venta media de Umbral.`
+    : 'Aún no hay historial de precios: se compara con la venta media de Umbral.';
+  el.innerHTML = `<h2>🧺 Materias primas</h2>
+    <div class="stats-bar">
+      <label class="check"><input type="checkbox" id="materialsAll" ${materialsAll ? 'checked' : ''}> Ingredientes de todas las recetas (no solo las que sé)</label>
+    </div>
+    <div class="totals">
+      <div><span>🟢 Baratos ahora</span><b>${counts.barato}</b></div>
+      <div><span>🟡 Normales</span><b>${counts.normal}</b></div>
+      <div><span>🔴 Caros ahora</span><b>${counts.caro}</b></div>
+      <div><span>Sin datos</span><b>${counts['sin-datos']}</b></div>
+    </div>
+    ${
+      rows.length
+        ? `<div class="table-wrap"><table class="grid stats-table materials-table">
+      <thead><tr><th>Materia</th><th>Ahora</th><th class="num">Precio mínimo</th><th class="num" title="Media de las ${MATERIALS_BULK} unidades más baratas">Comprar ${MATERIALS_BULK} u.</th><th class="num">Habitual</th><th class="num">Rango normal</th><th class="num">Mín – máx</th><th class="num">Tú pagaste</th><th>Se usa en</th></tr></thead>
+      <tbody>${body}</tbody></table></div>`
+        : '<p class="chart-empty">No sabes ninguna receta todavía: marca «Ingredientes de todas las recetas».</p>'
+    }
+    <p class="muted small">🟢 Barato = un 10 % o más por debajo de lo habitual; 🔴 Caro = un 10 % o más por encima. ${historyNote} «Tú pagaste» sale de tus compras en el Libro de Subasta${
+      state.statsPj ? ` (${esc(state.statsPj)})` : ''
+    }, comparado con lo habitual.</p>`;
 }
 
 // ---------------------------------------------------------------- owner account (synced from the PC)
@@ -1228,6 +1354,12 @@ function bind(): void {
   window.addEventListener('hashchange', () => {
     tab = tabFromHash();
     renderTabs();
+  });
+  $('#tab-materias').addEventListener('change', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.id !== 'materialsAll') return;
+    materialsAll = t.checked;
+    renderMaterials();
   });
   for (const id of ['#tab-estadisticas', '#tab-graficos']) {
     $(id).addEventListener('change', (e) => {
