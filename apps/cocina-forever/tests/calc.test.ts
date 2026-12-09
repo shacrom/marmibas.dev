@@ -27,6 +27,9 @@ import {
   unitPrice,
   type PriceContext,
 } from '../src/core/calc.js';
+
+/** The fixtures below were written for the 40 % talent; the default is now 50 %. */
+const SETTINGS = { ...DEFAULT_SETTINGS, talent: 40 };
 import type { ItemPrice, Recipe } from '../src/core/types.js';
 import { limitText } from '../src/core/limit.js';
 
@@ -82,15 +85,15 @@ describe('basic formulas', () => {
   });
 
   it('suggested crafts = floor(limit dishes / dishes per recipe), oven capped to one oven', () => {
-    expect(suggestedCrafts(100, 1.4, DEFAULT_SETTINGS, false)).toBe(71);
-    expect(suggestedCrafts(10000, 1, DEFAULT_SETTINGS, false)).toBe(10000);
-    expect(suggestedCrafts(10000, 1, DEFAULT_SETTINGS, true)).toBe(100);
+    expect(suggestedCrafts(100, 1.4, SETTINGS, false)).toBe(71);
+    expect(suggestedCrafts(10000, 1, SETTINGS, false)).toBe(10000);
+    expect(suggestedCrafts(10000, 1, SETTINGS, true)).toBe(100);
   });
 
   it('applies the optional manual cap only when set', () => {
     expect(DEFAULT_SETTINGS.maxPerDish).toBeNull();
-    expect(suggestedCrafts(10000, 1, { ...DEFAULT_SETTINGS, maxPerDish: 200 }, false)).toBe(200);
-    expect(suggestedCrafts(10000, 1, { ...DEFAULT_SETTINGS, maxPerDish: null }, false)).toBe(10000);
+    expect(suggestedCrafts(10000, 1, { ...SETTINGS, maxPerDish: 200 }, false)).toBe(200);
+    expect(suggestedCrafts(10000, 1, { ...SETTINGS, maxPerDish: null }, false)).toBe(10000);
   });
 });
 
@@ -148,7 +151,7 @@ describe('rows, suggest and shopping list', () => {
     vendor: {},
   };
   const known = new Map([100, 200, 300, 400, 500].map((id) => [id, { min: 0, max: 0 }]));
-  const rows = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS });
+  const rows = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS });
 
   it('builds rows with oven cost only on oven recipes', () => {
     const r100 = rows.find((r) => r.product === 100);
@@ -168,7 +171,7 @@ describe('rows, suggest and shopping list', () => {
 
   it('uses your real sales pace when the Libro de Subasta has one', () => {
     const paces = new Map([[100, { sales: 5, units: 70, perDay: 10, returned: 0, sellThrough: 1 }]]);
-    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, paces });
+    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, paces });
     const r100 = real.find((r) => r.product === 100);
     expect(r100?.limit.source).toBe('real');
     expect(r100?.suggested).toBe(Math.floor((10 * 1.2) / 1.4));
@@ -177,18 +180,18 @@ describe('rows, suggest and shopping list', () => {
 
   it('feeds our own sold-per-day to the market limit after 24 h of coverage; your Libro pace still wins', () => {
     const own = { house: 110, hours: 30, at: 0, items: { '100': [20, 25] as [number, number] } };
-    const est = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, ownSales: own });
+    const est = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, ownSales: own });
     const r100 = est.find((r) => r.product === 100);
     expect(r100).toMatchObject({ soldPerDay: 20, soldSource: 'own' });
     expect(r100?.limit).toMatchObject({ source: 'market', perDay: 20, own: true });
     expect(limitText(r100!.limit)).toContain('estimación propia');
     // Tracked but no sales seen: 0, not Umbral's number.
     expect(est.find((r) => r.product === 200)).toMatchObject({ soldPerDay: 0, soldSource: 'own' });
-    const young = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, ownSales: { ...own, hours: 23 } });
+    const young = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, ownSales: { ...own, hours: 23 } });
     expect(young.find((r) => r.product === 100)).toMatchObject({ soldPerDay: 1000, soldSource: 'umbral' });
     expect(rows.find((r) => r.product === 100)?.soldSource).toBe('umbral');
     const paces = new Map([[100, { sales: 5, units: 70, perDay: 10, returned: 0, sellThrough: 1 }]]);
-    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: DEFAULT_SETTINGS, paces, ownSales: own });
+    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, paces, ownSales: own });
     expect(real.find((r) => r.product === 100)?.limit.source).toBe('real');
   });
 
@@ -212,7 +215,7 @@ describe('rows, suggest and shopping list', () => {
   });
 
   it('con mínimo de ventas al día y de recetas: sube la tanda hasta las recetas mínimas y descarta lo que vende poco', () => {
-    const rules = { minCrafts: 100, minSoldPerDay: 200, settings: DEFAULT_SETTINGS };
+    const rules = { minCrafts: 100, minSoldPerDay: 200, settings: SETTINGS };
     // 100 (1000/día) y 200 (300/día, horno) suben a 100 recetas (≈140 platos); 200 gana más por receta.
     expect([...suggest(rows, 3, null, 1, rules)]).toEqual([[200, 100], [100, 100]]);
     // 200 se vende 300 al día: fuera con un mínimo de 500.
@@ -220,7 +223,7 @@ describe('rows, suggest and shopping list', () => {
     // Un horno da 100 recetas por hora: 150 recetas no caben en una hora.
     expect([...suggest(rows, 3, null, 1, { ...rules, minCrafts: 150 })]).toEqual([[100, 150]]);
     // Un máximo manual por debajo de lo necesario la deja fuera.
-    expect([...suggest(rows, 3, null, 1, { ...rules, settings: { ...DEFAULT_SETTINGS, maxPerDish: 50 } })]).toEqual([]);
+    expect([...suggest(rows, 3, null, 1, { ...rules, settings: { ...SETTINGS, maxPerDish: 50 } })]).toEqual([]);
     // Con dinero solo para 99 recetas no llega al mínimo: no se sugiere a medias.
     expect([...suggest(rows, 3, 9900, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([]);
   });
@@ -228,7 +231,7 @@ describe('rows, suggest and shopping list', () => {
   it('si comprar los ingredientes de 100 platos sube tanto el coste que ya no renta, no lo sugiere', () => {
     // El ingrediente 1 (100 c) solo tiene 10 unidades baratas; el resto a 2000 c.
     const deep: PriceContext = { ...ctx, depth: { at: 0, items: { '1': [[100, 10], [2000, 1000]] } } };
-    const rules = { minCrafts: 100, minSoldPerDay: 200, ctx: deep, fee: 0.05, settings: DEFAULT_SETTINGS };
+    const rules = { minCrafts: 100, minSoldPerDay: 200, ctx: deep, fee: 0.05, settings: SETTINGS };
     const picks = suggest(rows, 3, null, 1, rules);
     expect(picks.has(100)).toBe(false);
   });
@@ -268,7 +271,7 @@ describe('rows, suggest and shopping list', () => {
   });
 
   it('buys the full quantity and adds the ovens needed', () => {
-    const list = shoppingList(rows, new Map([[100, 10], [200, 150]]), ctx, DEFAULT_SETTINGS);
+    const list = shoppingList(rows, new Map([[100, 10], [200, 150]]), ctx, SETTINGS);
     const reagent = list.ingredients.find((i) => i.id === 1);
     expect(reagent).toMatchObject({ need: 310, buy: 310, cost: 31000 });
     expect(reagent).not.toHaveProperty('have');
@@ -279,7 +282,7 @@ describe('rows, suggest and shopping list', () => {
 
   it('builds the shopping list only from ticked recipes', () => {
     const plan = new Map([[100, 10], [200, 150]]);
-    const list = shoppingList(rows, tickedPlan(plan, [100]), ctx, DEFAULT_SETTINGS);
+    const list = shoppingList(rows, tickedPlan(plan, [100]), ctx, SETTINGS);
     expect(list.dishes.map((d) => d.product)).toEqual([100]);
     expect(list.ingredients.find((i) => i.id === 1)).toMatchObject({ need: 10, buy: 10, cost: 1000 });
     expect(list.ovens).toMatchObject({ needed: 0, buy: 0 });
@@ -291,7 +294,7 @@ describe('rows, suggest and shopping list', () => {
     const plan = new Map([[100, 10], [200, 150]]);
     expect(tickedPlan(plan, []).size).toBe(0);
     expect([...tickedPlan(plan, [300, 100])]).toEqual([[100, 10]]);
-    const empty = shoppingList(rows, tickedPlan(new Map([[100, 0]]), [100]), ctx, DEFAULT_SETTINGS);
+    const empty = shoppingList(rows, tickedPlan(new Map([[100, 0]]), [100]), ctx, SETTINGS);
     expect(empty.dishes).toEqual([]);
     expect(empty.totals.spend).toBe(0);
   });

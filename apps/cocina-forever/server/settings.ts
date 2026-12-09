@@ -9,7 +9,7 @@ export const DEFAULT_OWNER_SETTINGS: OwnerSettings = {
   ruleset: 'pvp',
   faction: 'alliance',
   character: '',
-  talent: 40,
+  talent: 50,
   sharePercent: 10,
   maxPerDish: null,
   budgetGold: null,

@@ -24,7 +24,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  talent: 40,
+  talent: 50,
   fee: 0.05,
   share: 0.1,
   maxPerDish: null,

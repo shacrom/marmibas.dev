@@ -67,7 +67,7 @@ export const DEFAULT_STATE: UiState = {
   region: 'eu',
   ruleset: 'pvp',
   faction: 'alliance',
-  talent: 40,
+  talent: 50,
   sharePercent: 10,
   maxPerDish: null,
   minBatch: DEFAULT_MIN_BATCH,
