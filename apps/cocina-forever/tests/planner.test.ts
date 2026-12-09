@@ -29,6 +29,10 @@ describe('planner', () => {
     expect(p.crafts.get(1)).toBe(200);
     expect(p.limitedBy).toBe('mercado');
   });
+  it('subtracts dishes already owned from the two day market cap', () => {
+    const p = planner([row(1, { soldPerDay: 100 })], { budget: null, hours: 2, rules, owned: new Map([[1, 150]]) });
+    expect(p.crafts.get(1)).toBe(50);
+  });
   it('recomputes ingredient investment from market depth at planned quantity', () => {
     const r = row(1, { sell: { price: 100, outlier: false }, profit: 90, recipe: { recipe: null, spell: 1, name: 'bulk', product: 1, qty: 1, reagents: [[2, 1]], taughtBy: [], skill: 1 } });
     const ctx: PriceContext = { prices: { 2: { name: '', icon: '', minp: 10, mkt: 10, qty: 100, spd: 10, avg: 10 } }, vendor: {}, depth: { at: 1, items: { '2': [[10, 20], [30, 200]] } } };

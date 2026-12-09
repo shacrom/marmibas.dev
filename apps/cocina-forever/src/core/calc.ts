@@ -535,7 +535,8 @@ export function shoppingList(
   rows: RecipeRow[],
   plan: Map<number, number>,
   ctx: PriceContext,
-  settings: Settings
+  settings: Settings,
+  owned: Map<number, number> = new Map()
 ): ShoppingList {
   const byProduct = new Map(rows.map((r) => [r.product, r]));
   const need = new Map<number, number>();
@@ -558,8 +559,9 @@ export function shoppingList(
   }
 
   const ingredients: ShoppingIngredient[] = [...need].map(([id, n]) => {
-    const unit = bulkUnitPrice(id, n, ctx);
-    return { id, need: n, buy: n, unit, cost: unit ? n * unit.price : 0 };
+    const buy = Math.max(0, n - (owned.get(id) ?? 0));
+    const unit = buy ? bulkUnitPrice(id, buy, ctx) : null;
+    return { id, need: n, buy, unit, cost: unit ? buy * unit.price : 0 };
   });
 
   const perOven = craftsPerOven(settings.ovenMinutes, settings.secondsPerCraft);

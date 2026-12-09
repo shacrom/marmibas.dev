@@ -294,6 +294,12 @@ describe('rows, suggest and shopping list', () => {
     expect(list.totals.dishes).toBeCloseTo(160 * 1.4);
   });
 
+  it('subtracts owned reagent stock before repricing the shopping list', () => {
+    const list = shoppingList(rows, new Map([[100, 10]]), ctx, SETTINGS, new Map([[1, 4]]));
+    expect(list.ingredients.find((i) => i.id === 1)).toMatchObject({ need: 10, buy: 6, cost: 600 });
+    expect(list.totals.spend).toBe(600);
+  });
+
   it('builds the shopping list only from ticked recipes', () => {
     const plan = new Map([[100, 10], [200, 150]]);
     const list = shoppingList(rows, tickedPlan(plan, [100]), ctx, SETTINGS);

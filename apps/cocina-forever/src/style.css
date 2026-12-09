@@ -1283,3 +1283,10 @@ body:not([data-tab='recetas']) .controls .recipe-only {
 .ingr[data-tip] {
   cursor: help;
 }
+
+.owned { display: block; color: var(--muted); font-size: 11px; }
+.sell-times { margin: 20px 0; }
+.sell-time { display: grid; grid-template-columns: minmax(120px, 220px) 1fr auto; gap: 12px; align-items: center; margin: 8px 0; }
+.hour-bars { height: 22px; display: flex; align-items: end; gap: 2px; }
+.hour-bars i { flex: 1; height: var(--bar); min-height: 2px; background: var(--gold); opacity: .8; }
+@media (max-width: 650px) { .sell-time { grid-template-columns: 1fr auto; } .hour-bars { grid-column: 1 / -1; grid-row: 2; } }

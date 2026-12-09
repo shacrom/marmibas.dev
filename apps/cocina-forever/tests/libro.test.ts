@@ -9,6 +9,7 @@ import {
   mergeLibro,
   parseLibro,
   resolveId,
+  stockTotals,
   type Libro,
 } from '../src/core/libro.js';
 
@@ -66,6 +67,14 @@ describe('parseLibro', () => {
 
   it('rejects other files', () => {
     expect(() => parseLibro('BrotherBags = {}')).toThrow(LibroError);
+  });
+
+  it('parses realistic game scan levels and stock places in both accepted ladder forms', () => {
+    const libro = parseLibro(`LibroDeSubastaDB = { ["escaneo"] = { ["t"] = 200, ["pj"] = "Ana-R", ["items"] = {
+      ["100"] = { ["t"] = 190, ["min"] = 15, ["q"] = 8, ["mias"] = 2, ["e"] = { { 15, 3 }, { ["price"] = 18, ["qty"] = 5 } } },
+    } }, ["stock"] = { ["Ana-R"] = { ["t"] = 180, ["bolsas"] = { ["100"] = 2 }, ["banco"] = { ["100"] = 3 }, ["correo"] = {}, ["subasta"] = { ["100"] = 4 } } } }`);
+    expect(libro.escaneo?.items['100']?.e).toEqual([{ precio: 15, cant: 3 }, { precio: 18, cant: 5 }]);
+    expect(stockTotals(libro.stock).get(100)).toEqual({ total: 9, bolsas: 2, banco: 3, correo: 0, subasta: 4, pjs: ['Ana-R'] });
   });
 });
 

@@ -80,6 +80,12 @@ export interface Personaje {
   visto?: number;
 }
 
+export interface LibroScanLevel { precio: number; cant: number }
+export interface LibroScanItem { t: number; min: number; q: number; e: LibroScanLevel[]; mias: number }
+export interface LibroScan { t: number; pj: string; items: Record<string, LibroScanItem> }
+export interface StockCharacter { t: number; bolsas: Record<string, number>; banco: Record<string, number>; correo: Record<string, number>; subasta: Record<string, number> }
+export type LibroStock = Record<string, StockCharacter>;
+
 export interface LibroLists {
   compras: Compra[];
   publicadas: Publicada[];
@@ -96,6 +102,8 @@ export const LIST_NAMES: ListName[] = ['compras', 'publicadas', 'ventas', 'caduc
 export interface Libro extends LibroLists {
   nombres: Record<string, number>;
   personajes: Record<string, Personaje>;
+  escaneo: LibroScan | null;
+  stock: LibroStock;
 }
 
 export class LibroError extends Error {}
@@ -110,6 +118,8 @@ export function emptyLibro(): Libro {
     fabricadas: [],
     nombres: {},
     personajes: {},
+    escaneo: null,
+    stock: {},
   };
 }
 
@@ -218,7 +228,51 @@ export function parseLibro(text: string): Libro {
     const r = asRow(v);
     if (r) libro.personajes[pj] = clean({ faccion: str(r.faccion), reino: str(r.reino), visto: num(r.visto) });
   }
+  const scan = db.escaneo === undefined ? null : asRow(db.escaneo);
+  if (scan) {
+    const items: Record<string, LibroScanItem> = {};
+    for (const [itemId, value] of tableEntries(scan.items)) {
+      const r = asRow(value);
+      if (!r) continue;
+      const e: LibroScanLevel[] = [];
+      for (const level of tableValues(r.e)) {
+        const values = tableValues(level);
+        const row = asRow(level);
+        const precio = num(row?.precio ?? row?.price ?? values[0]);
+        const cant = num(row?.cant ?? row?.qty ?? values[1]);
+        if (precio !== undefined && precio > 0 && cant !== undefined && cant > 0) e.push({ precio, cant });
+      }
+      const min = num(r.min), t = num(r.t) ?? num(scan.t) ?? 0, q = num(r.q) ?? 0;
+      if (min !== undefined && min > 0 && t >= 0 && q >= 0) {
+        items[itemId] = { t, min, q, e, mias: Math.max(0, num(r.mias) ?? 0) };
+      }
+    }
+    libro.escaneo = { t: num(scan.t) ?? 0, pj: str(scan.pj) ?? '', items };
+  }
+  for (const [pj, value] of tableEntries(db.stock)) {
+    const r = asRow(value);
+    if (!r) continue;
+    const places = (v: LuaValue | undefined): Record<string, number> => {
+      const out: Record<string, number> = {};
+      for (const [itemId, qtyValue] of tableEntries(v)) { const qty = num(qtyValue); if (qty !== undefined && qty > 0) out[itemId] = qty; }
+      return out;
+    };
+    libro.stock[pj] = { t: num(r.t) ?? 0, bolsas: places(r.bolsas), banco: places(r.banco), correo: places(r.correo), subasta: places(r.subasta) };
+  }
   return libro;
+}
+
+export interface StockTotal { total: number; bolsas: number; banco: number; correo: number; subasta: number; pjs: string[] }
+export function stockTotals(stock: LibroStock): Map<number, StockTotal> {
+  const out = new Map<number, StockTotal>();
+  for (const [pj, places] of Object.entries(stock)) for (const place of ['bolsas', 'banco', 'correo', 'subasta'] as const) {
+    for (const [rawId, qty] of Object.entries(places[place])) {
+      const id = Number(rawId); if (!(id > 0) || !(qty > 0)) continue;
+      const entry = out.get(id) ?? { total: 0, bolsas: 0, banco: 0, correo: 0, subasta: 0, pjs: [] };
+      entry.total += qty; entry[place] += qty; if (!entry.pjs.includes(pj)) entry.pjs.push(pj); out.set(id, entry);
+    }
+  }
+  return out;
 }
 
 /** Total entries in the six lists. */
@@ -288,6 +342,11 @@ export function mergeLibro(stored: Libro, incoming: Libro): MergeResult {
   }
   libro.nombres = { ...stored.nombres, ...incoming.nombres };
   libro.personajes = { ...stored.personajes };
+  libro.escaneo = incoming.escaneo && incoming.escaneo.t >= (stored.escaneo?.t ?? 0) ? incoming.escaneo : stored.escaneo;
+  libro.stock = { ...stored.stock };
+  for (const [pj, stock] of Object.entries(incoming.stock ?? {})) {
+    if (!libro.stock[pj] || stock.t >= libro.stock[pj]!.t) libro.stock[pj] = stock;
+  }
   for (const [pj, p] of Object.entries(incoming.personajes)) {
     const old = libro.personajes[pj];
     libro.personajes[pj] = !old || (p.visto ?? 0) >= (old.visto ?? 0) ? { ...old, ...p } : old;
