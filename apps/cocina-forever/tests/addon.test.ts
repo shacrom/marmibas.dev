@@ -3,8 +3,9 @@ import { buildAddonData, ownerCharacter } from '../server/addon.js';
 import { addonData, defaultDeps } from '../server/routes.js';
 import { DEFAULT_OWNER_SETTINGS } from '../server/settings.js';
 import { emptyState, memoryStore, type SyncedState } from '../server/store.js';
-import { DEFAULT_SETTINGS } from '../src/core/calc.js';
+import { buildRows, DEFAULT_SETTINGS } from '../src/core/calc.js';
 import type { DataPayload, Recipe } from '../src/core/types.js';
+import { publishAdvice } from '../src/core/publish.js';
 import { STATIC_DATA } from '../src/data/static-data.js';
 
 const NOW = 1_800_000_000;
@@ -68,7 +69,7 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect(d.planificador.horas).toBe(2);
     expect(d.planificador).not.toHaveProperty('oro');
     expect(d.recetas[7676]?.oroHora).toBeDefined();
-    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1794, dia: 112 });
+    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1793, dia: 1118 });
     expect(d.generado).toBe(NOW);
     expect(d.precios).toBe(UPDATED);
     expect(d.casa).toEqual({ region: 'eu', reglas: 'pvp', faccion: 'alliance', id: 110 });
@@ -82,13 +83,24 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect(d.planificador.horas).toBe(1);
   });
 
-  it('exports recipe teaching items and payback details in version 2', () => {
-    const p = payload({ recipes: [{ ...tea, taughtBy: [111] }], prices: { ...payload().prices, 111: price(1000, 20, 1, 'Recipe item') } });
+  it('exports recipe teaching items and omits payback when the dish is unprofitable', () => {
+    const p = payload({ recipes: [{ ...tea, taughtBy: [111] }], prices: { ...payload().prices, 7676: price(1000, 300, 1118), 111: price(1000, 20, 1, 'Recipe item') } });
     const d = build(p);
     expect(d.recetas[7676]?.ensena).toEqual([111]);
     expect(d.recetas[7676]?.recetaCoste).toBe(1000);
-    expect(d.recetas[7676]?.recetaDias).toBeGreaterThan(0);
+    expect(d.recetas[7676]?.recetaDias).toBeUndefined();
     expect(d.items[111]).toMatchObject({ n: 'Recipe item', receta: true });
+    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1755, dia: 1118, esperar: true });
+  });
+
+  it('calculates recipe payback days for a profitable publishing price', () => {
+    const p = payload({ recipes: [{ ...tea, taughtBy: [111] }], prices: { ...payload().prices, 7676: price(3000, 300, 1118), 111: price(1000, 20, 1, 'Recipe item') } });
+    const d = build(p);
+    const recipe = d.recetas[7676]!;
+    const dishesPerCraft = (1 + 1) / 2 + DEFAULT_SETTINGS.talent / 100;
+    const profitPerCraft = dishesPerCraft * Math.min(recipe.publicar!.precio, 3000) * (1 - DEFAULT_SETTINGS.fee) - recipe.coste!;
+    expect(recipe.recetaCoste).toBe(1000);
+    expect(recipe.recetaDias).toBe(Math.round(Math.max(0.01, 1000 / (profitPerCraft * recipe.publicar!.dia / Math.max(0.01, dishesPerCraft))) * 100) / 100);
   });
 
   it('summarises each item with only derived values and Spanish names', () => {
@@ -123,7 +135,7 @@ describe('buildAddonData (DATOS.md contract)', () => {
       venta: 'normal',
       ventaPct: -8,
       oroHora: Math.round((1.5 * 1794 * (1 - 0.05) - 1881) * 3600 / (DEFAULT_SETTINGS.secondsPerCraft * 1.35)),
-      publicar: { precio: 1794, dia: 112 },
+      publicar: { precio: 1793, dia: 1118 },
     });
     expect(d.recetas[99999]).toMatchObject({ sabe: false, coste: 20, precio: 5000 });
     expect(d.recetas[99999]?.venta).toBeUndefined();
@@ -169,6 +181,27 @@ describe('buildAddonData (DATOS.md contract)', () => {
     };
     expect(ownerCharacter({ settings: null, recipes })).toBe('New');
     expect(ownerCharacter({ settings: { ...DEFAULT_OWNER_SETTINGS, character: 'Old' }, recipes })).toBe('Old');
+  });
+});
+
+describe('publishAdvice', () => {
+  const advice = (p: DataPayload) => {
+    const row = buildRows({ recipes: p.recipes, known: new Map([[7676, { min: 1, max: 1 }]]), ovenRecipes: new Set(), ctx: { prices: p.prices, vendor: { 159: 4 }, depth: p.depth }, settings: DEFAULT_SETTINGS })[0]!;
+    return publishAdvice(row, { prices: p.prices, vendor: { 159: 4 }, depth: p.depth }, p.trends?.items, DEFAULT_SETTINGS);
+  };
+
+  it('undercuts the current cheapest listing by one copper', () => {
+    expect(advice(payload())).toMatchObject({ precio: 1793, dia: 1118, esperar: false });
+  });
+
+  it('uses the break-even or judged usual-price floor and flags waiting', () => {
+    const p = payload({ prices: { ...payload().prices, 7676: price(1000, 100, 50) } });
+    expect(advice(p)).toMatchObject({ precio: 1755, esperar: true });
+  });
+
+  it('reduces daily sales by units in the depth ladder at or below the recommendation', () => {
+    const p = payload({ depth: { at: NOW, items: { 7676: [[1700, 100], [1793, 5], [2000, 50]] } } });
+    expect(advice(p)).toMatchObject({ precio: 1793, dia: 1013 });
   });
 });
 

@@ -33,6 +33,7 @@ import {
 } from './core/libro.js';
 import { ladderCost, wallUnits } from './core/depth.js';
 import { MIN_SAMPLES, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
+import { publishAdvice, recipePaybackDays } from './core/publish.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
@@ -454,6 +455,8 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
       return breakEvenPrice(r, settings().fee) ?? -Infinity;
     case 'price':
       return r.sell?.price ?? -Infinity;
+    case 'publish':
+      return publishAdvice(r, priceContext(), data?.trends?.items, settings())?.precio ?? -Infinity;
     case 'spd':
       return r.soldPerDay;
     case 'make':
@@ -473,6 +476,7 @@ const COLUMNS: [SortKey, string, string][] = [
   ['cost', 'Coste/plato', 'num'],
   ['breakeven', 'Vender desde', 'num'],
   ['price', 'Precio venta', 'num'],
+  ['publish', 'Publicar a', 'num'],
   ['profit', 'Beneficio/receta', 'num'],
   ['goldPerHour', 'Oro/hora', 'num'],
   ['total', 'Ganancia total', 'num'],
@@ -495,7 +499,7 @@ function totalCell(total: number | null): string {
 /** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
 function tickedTotalFoot(): string {
   const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
-  return `<tfoot><tr class="ticked-total"><td colspan="12" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
+  return `<tfoot><tr class="ticked-total"><td colspan="13" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
 }
 
 const COST_TITLE =
@@ -647,17 +651,26 @@ function renderTable(): void {
         r.sell?.outlier ? '<span class="tag warn" title="Precio disparado con pocas unidades y casi sin ventas: se usa la venta media de TSM">precio raro</span>' : '',
       ].join('');
       const learn = r.known ? '' : `<div class="learn">Se aprende: ${esc(learnText(r.product, r.recipe.taughtBy))}</div>`;
+      const publish = publishAdvice(r, ctx, data?.trends?.items, settings());
+      const taughtPrices = r.recipe.taughtBy.map((id) => unitPrice(id, ctx)?.price).filter((price): price is number => price !== undefined && price > 0);
+      const recipePrice = taughtPrices.length ? Math.min(...taughtPrices) : null;
+      const paybackDays = recipePaybackDays(r, publish, recipePrice, settings().fee);
+      const payback = paybackDays !== undefined ? ` · se paga en ${num(paybackDays, 1)} días` : '';
+      const learnRecipe = !r.known && r.recipe.taughtBy.length
+        ? `<div class="learn">Receta: ${recipePrice === null ? 'no se vende en subasta' : `${moneyHtml(recipePrice)}${payback}`}</div>`
+        : '';
       return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(limitText(r.limit, r.cap))}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
-        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}</td>
+        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
+        <td class="num" title="Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual; las unidades por día descuentan la profundidad publicada por debajo.">${publish ? `${moneyHtml(publish.precio)} · ${num(publish.dia)} /día${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>

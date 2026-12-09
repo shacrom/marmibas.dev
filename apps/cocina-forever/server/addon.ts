@@ -25,6 +25,7 @@ import { buildPriceContext } from '../src/core/plan.js';
 import { pickRealm } from '../src/core/scan.js';
 import { MIN_SAMPLES, recipeIngredientsVerdict, SOLID_SAMPLES } from '../src/core/trends.js';
 import type { DataPayload, StaticData } from '../src/core/types.js';
+import { publishAdvice, recipePaybackDays } from '../src/core/publish.js';
 import { DEFAULT_KNOWN_PRODUCTS, DEFAULT_STATE } from '../src/ui/store.js';
 import { DEFAULT_OWNER_SETTINGS } from './settings.js';
 import type { OwnerSettings, SyncedState } from './store.js';
@@ -65,7 +66,7 @@ export interface AddonRecipe {
   ventaPct?: number;
   ensena?: number[];
   oroHora?: number;
-  publicar?: { precio: number; dia: number };
+  publicar?: { precio: number; dia: number; esperar?: true };
   recetaCoste?: number;
   recetaDias?: number;
 }
@@ -200,11 +201,8 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     const usual = r.sell && !r.sell.outlier ? usualPrice(r.product, trends) : null;
     const saleRatio = usual !== null && r.sell ? r.sell.price / usual : null;
     const recipePrice = r.recipe.taughtBy.map((id) => unitPrice(id, ctx)?.price).filter((price): price is number => price !== undefined && price > 0).sort((a, b) => a - b)[0];
-    const publishPrice = r.sell && !r.sell.outlier ? (usual === null ? r.sell.price : Math.min(r.sell.price, usual)) : undefined;
-    const publishDaily = Math.round(r.soldPerDay * settings.share);
-    const recipeDays = recipePrice !== undefined && r.profit !== null && r.profit > 0 && publishDaily > 0
-      ? recipePrice / (r.profit * publishDaily / Math.max(0.01, r.dishes))
-      : undefined;
+    const publish = publishAdvice(r, ctx, trends, settings);
+    const recipeDays = recipePaybackDays(r, publish, recipePrice, settings.fee);
     recetas[r.product] = compact({
       spell: r.recipe.spell,
       platos: round2(r.dishes),
@@ -222,7 +220,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       ventaPct: saleRatio === null ? undefined : pct(saleRatio),
       ensena: r.recipe.taughtBy.length ? [...r.recipe.taughtBy] : undefined,
       oroHora: r.profit === null ? undefined : int(r.profit * 3600 / (Math.max(0.001, settings.secondsPerCraft) * PLANNER_OVERHEAD)),
-      publicar: publishPrice === undefined ? undefined : { precio: int(publishPrice)!, dia: publishDaily },
+      publicar: publish ? { precio: publish.precio, dia: publish.dia, ...(publish.esperar ? { esperar: true as const } : {}) } : undefined,
       recetaCoste: int(recipePrice),
       recetaDias: recipeDays === undefined ? undefined : round2(recipeDays),
     });

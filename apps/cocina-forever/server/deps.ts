@@ -19,7 +19,7 @@ const limits = blobDoc(process.env.COCINA_LIMITS_BLOB_PATH || 'ratelimit/login.j
 export async function housePayload(query: DataQuery): Promise<DataPayload> {
   const payload = await buildPayload(query);
   payload.extraNames = await resolveMissingNames(relevantIds(payload.recipes), STATIC_DATA.items);
-  const tracked = new Set(payload.recipes.flatMap((r) => [r.product, ...r.reagents.map(([id]) => id)]));
+  const tracked = new Set(payload.recipes.flatMap((r) => [r.product, ...r.reagents.map(([id]) => id), ...r.taughtBy]));
   const [own, depth, trends] = await Promise.all([ownSalesFor(payload.house), depthFor(payload.house), trendsFor(payload.house, tracked)]);
   if (own && SALES_ESTIMATE_PUBLIC) payload.ownSales = own;
   if (depth) payload.depth = depth;
