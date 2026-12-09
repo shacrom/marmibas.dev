@@ -253,6 +253,7 @@ describe('JSON → Lua', () => {
     expect(toc).toMatch(/^## Interface: 16001\n/);
     expect(toc).toContain('## Title: Libro de Subasta (datos de la web)\n');
     expect(toc).toContain('## Notes: ');
+    expect(toc).toContain('## Author: Shacrom\n## IconTexture: Interface\\Icons\\INV_Misc_Book_09\n## Version: 1.0.1\n');
     expect(toc).not.toContain('SavedVariables');
     expect(toc.trim().split('\n').at(-1)).toBe('Datos.lua');
   });
