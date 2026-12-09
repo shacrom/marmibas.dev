@@ -32,6 +32,14 @@ import { cacheGet, cacheSet } from './cache.js';
 import { dayOf } from './history.js';
 import { blobDoc, StoreConflict, updateDoc, type DocStore } from './store.js';
 
+/**
+ * Whether /api/data sends the estimate to the page. Off while it is calibrated: on the live houses
+ * the snapshot diff reads 15-25x Umbral's sold per day (about 18 % of all listed units vanish
+ * cheap every hour while keeping ids stable), so the page keeps Umbral's value. Collection and
+ * the private summary keep running.
+ */
+export const SALES_ESTIMATE_PUBLIC = false;
+
 /** Never download a house more often than this. */
 export const MIN_DOWNLOAD_SECONDS = 3600;
 /** A summary older than this is not shown (the cron stopped). */
