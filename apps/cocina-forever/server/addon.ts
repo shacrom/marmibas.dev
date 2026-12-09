@@ -27,6 +27,7 @@ import { pickRealm } from '../src/core/scan.js';
 import { MIN_SAMPLES, recipeIngredientsVerdict, SOLID_SAMPLES } from '../src/core/trends.js';
 import type { DataPayload, StaticData } from '../src/core/types.js';
 import { publishAdvice, recipePaybackDays } from '../src/core/publish.js';
+import { recipeItemName } from '../src/core/recipe-name.js';
 import { DEFAULT_KNOWN_PRODUCTS, DEFAULT_STATE } from '../src/ui/store.js';
 import { DEFAULT_OWNER_SETTINGS } from './settings.js';
 import type { OwnerSettings, SyncedState } from './store.js';
@@ -199,6 +200,8 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     for (const id of r.recipe.taughtBy) {
       addItem(id);
       items[id]!.receta = true;
+      const hasSpanishName = Boolean(staticData.items[id]?.es || payload.extraNames[id]?.es);
+      if (!hasSpanishName) items[id]!.n = recipeItemName(nameOf(r.product));
     }
     const ingred = trends
       ? recipeIngredientsVerdict(r.recipe.reagents, (id) => unitPrice(id, ctx), (id) => trends[String(id)])

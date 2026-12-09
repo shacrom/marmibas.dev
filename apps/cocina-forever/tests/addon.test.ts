@@ -102,7 +102,7 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect(d.recetas[7676]?.ensena).toEqual([111]);
     expect(d.recetas[7676]?.recetaCoste).toBe(1000);
     expect(d.recetas[7676]?.recetaDias).toBeUndefined();
-    expect(d.items[111]).toMatchObject({ n: 'Recipe item', receta: true });
+    expect(d.items[111]).toMatchObject({ n: 'Receta: té de cardo', receta: true });
     expect(d.recetas[7676]?.publicar).toEqual({ precio: 1755, dia: 1118, esperar: true });
   });
 

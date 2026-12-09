@@ -36,6 +36,7 @@ import { ladderCost, wallUnits } from './core/depth.js';
 import { MIN_SAMPLES, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { publishAdvice, recipePaybackDays } from './core/publish.js';
 import { alerts } from './core/alerts.js';
+import { recipeItemName } from './core/recipe-name.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
@@ -125,7 +126,13 @@ function itemUrl(id: number): string {
 
 function itemLink(id: number, cls = ''): string {
   const n = nameOf(id);
-  return `<a class="item ${cls}" href="${esc(itemUrl(id))}" target="_blank" rel="noopener">${esc(n.es || `#${id}`)}</a>`;
+  return `<a class="item ${cls}" href="${esc(itemUrl(id))}" target="_blank" rel="noopener">${esc(itemDisplayName(id) || n.es || `#${id}`)}</a>`;
+}
+
+function itemDisplayName(id: number): string {
+  const dish = data?.recipes.find((recipe) => recipe.taughtBy.includes(id));
+  if (STATIC_DATA.items[id]?.es || data?.extraNames[id]?.es) return nameOf(id).es;
+  return dish ? recipeItemName(nameOf(dish.product).es) : nameOf(id).es;
 }
 
 function ownedLabel(id: number): string {
@@ -267,7 +274,7 @@ const SIDE: Record<string, string> = { a: 'Alianza', h: 'Horda' };
 function learnText(product: number, taughtBy: number[]): string {
   const src = STATIC_DATA.sources[product];
   if (src === null || (src === undefined && taughtBy.length === 0)) return 'Instructor de cocina';
-  if (!src) return taughtBy.length ? `Receta: ${taughtBy.map((id) => nameOf(id).es).join(', ')}` : '—';
+  if (!src) return taughtBy.length ? taughtBy.map(itemDisplayName).join(', ') : '—';
   const parts: string[] = [];
   const vendors = src.vendors.filter((v) => !v.side || v.side === (state.faction === 'horde' ? 'h' : 'a'));
   const shownVendors = (vendors.length ? vendors : src.vendors).slice(0, 3);
@@ -570,7 +577,7 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
       const isVendor = ctx.vendor[p.id] !== undefined && p.now === ctx.vendor[p.id];
       const usual = p.judged ? moneyHtml(p.usual) : `<span class="muted">${isVendor ? 'vendedor' : 'sin historial'}</span>`;
       const diff = p.judged ? tipDiff(p.now / p.usual, false) : '';
-      return `<tr><td class="tip-name">${icon(p.id)} ${esc(nameOf(p.id).es)}${p.qty > 1 ? ` <span class="muted">×${p.qty}</span>` : ''}</td><td class="num">${moneyHtml(p.now)}</td><td class="num">${usual}</td><td class="num">${diff}</td></tr>`;
+      return `<tr><td class="tip-name">${icon(p.id)} ${esc(itemDisplayName(p.id))}${p.qty > 1 ? ` <span class="muted">×${p.qty}</span>` : ''}</td><td class="num">${moneyHtml(p.now)}</td><td class="num">${usual}</td><td class="num">${diff}</td></tr>`;
     })
     .join('');
   const nowCost = v.parts.reduce((a, p) => a + p.now * p.qty, 0);
