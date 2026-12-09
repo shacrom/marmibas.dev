@@ -4,7 +4,7 @@ import { emptyLibro } from '../src/core/libro.js';
 import { addonData, defaultDeps } from '../server/routes.js';
 import { DEFAULT_OWNER_SETTINGS } from '../server/settings.js';
 import { emptyState, memoryStore, type SyncedState } from '../server/store.js';
-import { buildRows, DEFAULT_SETTINGS } from '../src/core/calc.js';
+import { buildRows, DEFAULT_SETTINGS, MARKET_SHARE } from '../src/core/calc.js';
 import type { DataPayload, Recipe } from '../src/core/types.js';
 import { publishAdvice } from '../src/core/publish.js';
 import { STATIC_DATA } from '../src/data/static-data.js';
@@ -70,7 +70,7 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect(d.planificador.horas).toBe(2);
     expect(d.planificador).not.toHaveProperty('oro');
     expect(d.recetas[7676]?.oroHora).toBeDefined();
-    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1793, dia: 1118 });
+    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1793, dia: Math.round(1118 * MARKET_SHARE) });
     expect(d.generado).toBe(NOW);
     expect(d.precios).toBe(UPDATED);
     expect(d.casa).toEqual({ region: 'eu', reglas: 'pvp', faccion: 'alliance', id: 110 });
@@ -103,7 +103,7 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect(d.recetas[7676]?.recetaCoste).toBe(1000);
     expect(d.recetas[7676]?.recetaDias).toBeUndefined();
     expect(d.items[111]).toMatchObject({ n: 'Receta: té de cardo', receta: true });
-    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1755, dia: 1118, esperar: true });
+    expect(d.recetas[7676]?.publicar).toEqual({ precio: 1755, dia: Math.round(1118 * MARKET_SHARE), esperar: true });
   });
 
   it('calculates recipe payback days for a profitable publishing price', () => {
@@ -148,7 +148,7 @@ describe('buildAddonData (DATOS.md contract)', () => {
       venta: 'normal',
       ventaPct: -8,
       oroHora: Math.round((1.5 * 1794 * (1 - 0.05) - 1881) * 3600 / (DEFAULT_SETTINGS.secondsPerCraft * 1.35)),
-      publicar: { precio: 1793, dia: 1118 },
+      publicar: { precio: 1793, dia: Math.round(1118 * MARKET_SHARE) },
     });
     expect(d.recetas[99999]).toMatchObject({ sabe: false, coste: 20, precio: 5000 });
     expect(d.recetas[99999]?.venta).toBeUndefined();
@@ -204,7 +204,7 @@ describe('publishAdvice', () => {
   };
 
   it('undercuts the current cheapest listing by one copper', () => {
-    expect(advice(payload())).toMatchObject({ precio: 1793, dia: 1118, esperar: false });
+    expect(advice(payload())).toMatchObject({ precio: 1793, dia: Math.round(1118 * MARKET_SHARE), esperar: false });
   });
 
   it('uses the break-even or judged usual-price floor and flags waiting', () => {
@@ -214,7 +214,7 @@ describe('publishAdvice', () => {
 
   it('reduces daily sales by units in the depth ladder at or below the recommendation', () => {
     const p = payload({ depth: { at: NOW, items: { 7676: [[1700, 100], [1793, 5], [2000, 50]] } } });
-    expect(advice(p)).toMatchObject({ precio: 1793, dia: 1013 });
+    expect(advice(p)).toMatchObject({ precio: 1793, dia: Math.round(1013 * MARKET_SHARE) });
   });
 });
 

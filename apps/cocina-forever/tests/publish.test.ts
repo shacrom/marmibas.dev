@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PriceContext, RecipeRow } from '../src/core/calc.js';
 import { DEFAULT_SETTINGS } from '../src/core/calc.js';
+import { MARKET_SHARE } from '../src/core/calc.js';
 import { publishAdvice, recipePaybackDays } from '../src/core/publish.js';
 import type { TrendPoint } from '../src/core/types.js';
 
@@ -21,17 +22,17 @@ const usual = (price: number): TrendPoint => [price, price, price, price, price,
 
 describe('publishAdvice', () => {
   it('undercuts by one copper when the listing is above the floor', () => {
-    expect(publishAdvice(row(), ctx, undefined, settings)).toEqual({ precio: 999, dia: 100, esperar: false });
+    expect(publishAdvice(row(), ctx, undefined, settings)).toEqual({ precio: 999, dia: Math.round(100 * MARKET_SHARE), esperar: false });
   });
 
   it('uses the break-even price as the floor', () => {
     const advice = publishAdvice(row({ sell: { price: 100, outlier: false }, cost: 100 }), ctx, undefined, settings);
-    expect(advice).toEqual({ precio: 106, dia: 100, esperar: true });
+    expect(advice).toEqual({ precio: 106, dia: Math.round(100 * MARKET_SHARE), esperar: true });
   });
 
   it('uses 90 percent of the judged usual price as the floor', () => {
     const advice = publishAdvice(row({ sell: { price: 1500, outlier: false } }), ctx, { '7676': usual(2000) }, settings);
-    expect(advice).toEqual({ precio: 1800, dia: 100, esperar: true });
+    expect(advice).toEqual({ precio: 1800, dia: Math.round(100 * MARKET_SHARE), esperar: true });
   });
 
   it('sets esperar when the floor is above the current price', () => {
@@ -43,7 +44,7 @@ describe('publishAdvice', () => {
   it('reduces daily sales by units listed below the recommended price', () => {
     const depth: PriceContext = { ...ctx, depth: { at: 1, items: { '7676': [[500, 20], [999, 5], [1000, 40]] } } };
     const advice = publishAdvice(row(), depth, undefined, settings);
-    expect(advice).toEqual({ precio: 999, dia: 75, esperar: false });
+    expect(advice).toEqual({ precio: 999, dia: Math.round(75 * MARKET_SHARE), esperar: false });
   });
 
   it('never returns negative daily sales', () => {

@@ -1,7 +1,7 @@
-import { OVEN_ITEM_ID, unitPrice, type PriceContext, type RecipeRow, type Settings } from './calc.js';
+import { craftsPerOven, MARKET_SHARE, OVEN_ITEM_ID, unitPrice, type PriceContext, type RecipeRow, type Settings } from './calc.js';
 import type { Libro } from './libro.js';
-import { publishAdvice, recipePaybackDays } from './publish.js';
-import { priceVerdict } from './trends.js';
+import { publishAdvice, recipeDailyProfit, recipePaybackDays } from './publish.js';
+import { priceVerdict, SOLID_SAMPLES } from './trends.js';
 import type { Recipe, TrendPoint } from './types.js';
 import { formatMoney } from './money.js';
 import { recipeItemName } from './recipe-name.js';
@@ -26,7 +26,8 @@ export interface AlertsInput {
   known: Set<number>;
   ctx: PriceContext;
   trends?: Record<string, TrendPoint>;
-  settings: Pick<Settings, 'fee'>;
+  settings: Pick<Settings, 'fee' | 'ovenMinutes' | 'secondsPerCraft'>;
+  minSoldPerDay: number;
   libro?: Pick<Libro, 'publicadas' | 'escaneo'> | null;
   now?: number;
   nameOf?: (id: number) => string;
@@ -46,24 +47,33 @@ function percent(ratio: number): string {
 export function alerts(input: AlertsInput): Alert[] {
   const out: Alert[] = [];
   const name = (id: number) => input.nameOf?.(id) ?? `#${id}`;
-  const reagentIds = new Set<number>([OVEN_ITEM_ID]);
-  for (const recipe of input.recipes) {
-    if (!input.known.has(recipe.product)) continue;
-    for (const [id] of recipe.reagents) reagentIds.add(id);
+  const candidates = input.rows.filter((row) => row.known && input.known.has(row.product) && row.complete && row.profit !== null && row.profit > 0 &&
+    row.sell !== null && !row.sell.outlier && row.soldPerDay >= input.minSoldPerDay);
+  const reagentQty = new Map<number, number>();
+  for (const row of candidates) {
+    for (const [id, qty] of row.recipe.reagents) reagentQty.set(id, (reagentQty.get(id) ?? 0) + qty);
+    if (row.oven) {
+      const perOven = craftsPerOven(input.settings.ovenMinutes, input.settings.secondsPerCraft);
+      if (perOven > 0) reagentQty.set(OVEN_ITEM_ID, (reagentQty.get(OVEN_ITEM_ID) ?? 0) + 1 / perOven);
+    }
   }
-  for (const id of reagentIds) {
+  for (const [id, qty] of reagentQty) {
     const price = itemPrice(id, input.ctx);
-    const verdict = priceVerdict(price?.where === 'ah' ? price.price : null, input.trends?.[String(id)]);
-    if (verdict.status === 'barato' && verdict.ratio !== null) {
-      out.push({ kind: 'barato', id, strength: Math.abs(verdict.ratio - 1), icon: '🟢', parts: [`${name(id)} `, { money: price!.price }, ` (${percent(verdict.ratio)} del habitual): buen momento para comprar`] });
+    const trend = input.trends?.[String(id)];
+    const verdict = priceVerdict(price?.where === 'ah' ? price.price : null, trend);
+    const saving = verdict.ref !== null && price ? Math.max(0, verdict.ref - price.price) * qty * 100 : 0;
+    if (price?.where === 'ah' && trend && trend[5] >= SOLID_SAMPLES && verdict.status === 'barato' && verdict.ratio !== null && saving >= 5000) {
+      out.push({ kind: 'barato', id, strength: saving, icon: '🟢', parts: [`${name(id)} `, { money: price.price }, ` (${percent(verdict.ratio)} del habitual): ahorras ~`, { money: saving }, ' cada 100 recetas'] });
     }
   }
   for (const row of input.rows) {
-    const verdict = priceVerdict(row.sell?.price ?? null, input.trends?.[String(row.product)]);
-    if (row.known && verdict.status === 'caro' && verdict.ratio !== null) {
-      out.push({ kind: 'caro', id: row.product, strength: Math.abs(verdict.ratio - 1), icon: '🟡', parts: [`${name(row.product)} `, { money: row.sell!.price }, ` (${percent(verdict.ratio)}): buen momento para vender`] });
+    const trend = input.trends?.[String(row.product)];
+    const verdict = priceVerdict(row.sell?.price ?? null, trend);
+    const extraPerDay = verdict.ref !== null && row.sell ? (row.sell.price - verdict.ref) * row.soldPerDay * MARKET_SHARE : 0;
+    if (row.known && input.known.has(row.product) && row.soldPerDay >= input.minSoldPerDay && trend && trend[5] >= SOLID_SAMPLES && verdict.status === 'caro' && verdict.ratio !== null && extraPerDay >= 10_000) {
+      out.push({ kind: 'caro', id: row.product, strength: extraPerDay, icon: '🟡', parts: [`${name(row.product)} `, { money: row.sell!.price }, ` (${percent(verdict.ratio)}): buen momento para vender`] });
     }
-    if (!row.known && row.recipe.taughtBy.length) {
+    if (!row.known && row.recipe.taughtBy.length && row.complete && row.profit !== null && row.profit > 0 && row.sell && !row.sell.outlier && row.soldPerDay >= input.minSoldPerDay) {
       const prices = row.recipe.taughtBy.flatMap((id) => {
         const price = itemPrice(id, input.ctx);
         return price?.where === 'ah' ? [price.price] : [];
@@ -72,7 +82,11 @@ export function alerts(input: AlertsInput): Alert[] {
       if (recipePrice !== null) {
         const publish = publishAdvice(row, input.ctx, input.trends, input.settings);
         const days = recipePaybackDays(row, publish, recipePrice, input.settings.fee);
-        if (days !== undefined) out.push({ kind: 'receta', id: row.product, strength: 1 / days, icon: '📜', parts: [`${recipeItemName(name(row.product))} `, { money: recipePrice }, ` · se paga en ${days.toLocaleString('es-ES', { maximumFractionDigits: 1 })} días`] });
+        if (days !== undefined) {
+          const dailyProfit = recipeDailyProfit(row, publish, input.settings.fee);
+          const daysText = Math.max(0.1, days).toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+          out.push({ kind: 'receta', id: row.product, strength: dailyProfit, icon: '📜', parts: [`${recipeItemName(name(row.product))} `, { money: recipePrice }, ' · ganarías ~', { money: dailyProfit }, '/día · se paga en ', `${daysText} días`] });
+        }
       }
     }
   }
@@ -99,7 +113,7 @@ export function alerts(input: AlertsInput): Alert[] {
       const suggestion: AlertPart[] = floor > 0 && marketPrice < floor * 0.9
         ? ['mejor esperar']
         : ['sugerido ', { money: advice?.precio ?? Math.max(1, marketPrice - 1) }];
-      out.push({ kind: 'superada', id, strength: Math.abs(marketPrice / unidad - 1), icon: '🔻', parts: [`${name(id)}, tú `, { money: unidad }, `, más barato `, { money: marketPrice }, ' · ', ...suggestion] });
+      out.push({ kind: 'superada', id, strength: Math.max(0, unidad - marketPrice) * listing.cant, icon: '🔻', parts: [`${name(id)}, tú `, { money: unidad }, `, más barato `, { money: marketPrice }, ' · ', ...suggestion] });
     }
   }
   const order: Record<Alert['kind'], number> = { superada: 0, barato: 1, caro: 2, receta: 3 };
