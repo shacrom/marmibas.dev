@@ -502,7 +502,6 @@ function profitClass(p: number | null): string {
   return p === null ? '' : p > 0 ? 'pos' : 'neg';
 }
 
-/** «Muro» under the sale price: units listed up to 5 % above the cheapest (Blizzard's last snapshot). */
 /**
  * Small line under «Coste/plato»: are this recipe's ingredients cheap or dear right now against
  * their usual price (🧺 Materias primas)? Empty without history.
@@ -515,13 +514,29 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const pctTxt = ratioText(v.ratio);
   const dot = v.status === 'barato' ? '🟢' : v.status === 'caro' ? '🔴' : '🟡';
   const word = v.status === 'barato' ? 'baratos' : v.status === 'caro' ? 'caros' : 'a precio normal';
-  const lines = v.parts.map((p) => {
-    const n = nameOf(p.id).es;
-    if (!p.judged) return `${n}: ${moneyLabel(p.now)}${ctx.vendor[p.id] !== undefined && p.now === ctx.vendor[p.id] ? ' (vendedor)' : ' (sin historial)'}`;
-    return `${n}: ${moneyLabel(p.now)} ahora, habitual ${moneyLabel(p.usual)} (${ratioText(p.now / p.usual)})`;
-  });
-  const title = `Ingredientes ${word} (${pctTxt}). Una receta a precio de ahora frente a su precio habitual (mediana de las últimas lecturas horarias de esta subasta):\n${lines.join('\n')}`;
-  return `<small class="ingr price-${v.status}" title="${esc(title)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
+  const rows = v.parts
+    .map((p) => {
+      const isVendor = ctx.vendor[p.id] !== undefined && p.now === ctx.vendor[p.id];
+      const usual = p.judged ? moneyHtml(p.usual) : `<span class="muted">${isVendor ? 'vendedor' : 'sin historial'}</span>`;
+      const diff = p.judged ? tipDiff(p.now / p.usual, false) : '';
+      return `<tr><td class="tip-name">${icon(p.id)} ${esc(nameOf(p.id).es)}${p.qty > 1 ? ` <span class="muted">×${p.qty}</span>` : ''}</td><td class="num">${moneyHtml(p.now)}</td><td class="num">${usual}</td><td class="num">${diff}</td></tr>`;
+    })
+    .join('');
+  const nowCost = v.parts.reduce((a, p) => a + p.now * p.qty, 0);
+  const usualCost = v.parts.reduce((a, p) => a + p.usual * p.qty, 0);
+  const tip = `<div class="tip-head">${dot} Ingredientes ${word} <b>${pctTxt}</b></div>
+    <table class="tip-table"><thead><tr><th>Ingrediente</th><th class="num">Ahora</th><th class="num">Habitual</th><th></th></tr></thead><tbody>${rows}</tbody>
+    <tfoot><tr><td>Una receta</td><td class="num">${moneyHtml(nowCost)}</td><td class="num">${moneyHtml(usualCost)}</td><td class="num">${tipDiff(v.ratio, false)}</td></tr></tfoot></table>
+    <p class="tip-note">${v.status === 'barato' ? 'Buen momento para comprar.' : v.status === 'caro' ? 'Si puedes, espera para comprar: ✨ Sugerir no recomienda esta receta.' : 'Están a su precio de siempre.'} Habitual = mediana del precio mínimo en esta subasta, leído cada hora.</p>`;
+  return `<small class="ingr price-${v.status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
+}
+
+/** A percentage difference for tooltips, coloured for a buyer (dear = red) or a seller (dear = green). */
+function tipDiff(ratio: number, seller: boolean): string {
+  const p = Math.round((ratio - 1) * 100);
+  if (p === 0) return '<span class="muted">=</span>';
+  const good = seller ? p > 0 : p < 0;
+  return `<span class="${Math.abs(p) >= 10 ? (good ? 'pos' : 'neg') : 'muted'}">${ratioText(ratio)}</span>`;
 }
 
 /**
@@ -530,15 +545,31 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
  */
 function sellHtml(r: RecipeRow): string {
   if (!r.sell || r.sell.outlier) return '';
+  const trend = data?.trends?.items[String(r.product)];
   const usual = usualPrice(r.product, data?.trends?.items);
-  if (usual === null) return '';
+  if (usual === null || !trend) return '';
   const ratio = r.sell.price / usual;
   const pctTxt = ratioText(ratio);
-  const [dot, cls, word] = ratio >= 1.1 ? ['🟢', 'good', 'caro: buen momento para vender'] : ratio <= 0.9 ? ['🔴', 'bad', 'barato: mal momento para vender'] : ['🟡', '', 'a su precio normal'];
-  const title = `Ahora se vende ${word}: ${moneyLabel(r.sell.price)} frente a su precio habitual de ${moneyLabel(usual)} (${pctTxt}; mediana de las lecturas horarias de esta subasta).${ratio >= 1.1 ? ' ✨ Sugerir y «Rentables a» calculan con el habitual: a este precio puede que no se venda todo.' : ''}`;
-  return `<small class="ingr ${cls}" title="${esc(title)}" aria-label="Se vende ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
+  const [dot, cls, word] = ratio >= 1.1 ? ['🟢', 'good', 'caro'] : ratio <= 0.9 ? ['🔴', 'bad', 'barato'] : ['🟡', '', 'a su precio normal'];
+  const range = trend[5] >= SOLID_SAMPLES ? `${moneyHtml(trend[1])} – ${moneyHtml(trend[2])}` : '<span class="muted">pocos datos</span>';
+  const advice =
+    ratio >= 1.1
+      ? 'Buen momento para vender. ✨ Sugerir calcula con el precio habitual: a este precio puede que no se venda todo.'
+      : ratio <= 0.9
+        ? 'Mal momento para vender: si puedes, espera a que suba.'
+        : 'Se vende a su precio de siempre.';
+  const tip = `<div class="tip-head">${dot} ${icon(r.product)} ${esc(nameOf(r.product).es)}: se vende ${word} <b>${pctTxt}</b></div>
+    <table class="tip-table"><tbody>
+      <tr><td>Ahora</td><td class="num">${moneyHtml(r.sell.price)}</td><td class="num">${tipDiff(ratio, true)}</td></tr>
+      <tr><td>Habitual</td><td class="num">${moneyHtml(usual)}</td><td></td></tr>
+      <tr><td>Rango normal</td><td class="num">${range}</td><td></td></tr>
+      <tr><td>Mín – máx</td><td class="num muted">${moneyHtml(trend[3])} – ${moneyHtml(trend[4])}</td><td></td></tr>
+    </tbody></table>
+    <p class="tip-note">${advice} Habitual = mediana del precio mínimo en esta subasta, leído cada hora (${num(trend[5])} lecturas).</p>`;
+  return `<small class="ingr ${cls}" tabindex="0" data-tip="${esc(tip)}" aria-label="Se vende ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
 }
 
+/** «Muro» under the sale price: units listed up to 5 % above the cheapest (Blizzard's last snapshot). */
 function wallHtml(r: RecipeRow): string {
   const depth = data?.depth;
   if (!depth) return '';
@@ -1286,6 +1317,50 @@ function bindAccount(): void {
   });
 }
 
+// ---------------------------------------------------------------- tooltips
+
+/** One floating tooltip in the page's style for every element with `data-tip` (HTML). */
+function setupTips(): void {
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('role', 'tooltip');
+  tip.hidden = true;
+  document.body.append(tip);
+  let current: HTMLElement | null = null;
+  const hide = () => {
+    current = null;
+    tip.hidden = true;
+  };
+  const show = (el: HTMLElement) => {
+    if (current === el) return;
+    current = el;
+    tip.innerHTML = el.dataset.tip ?? '';
+    tip.hidden = false;
+    const r = el.getBoundingClientRect();
+    const w = tip.offsetWidth;
+    const h = tip.offsetHeight;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    const below = r.bottom + 8 + h <= window.innerHeight;
+    tip.style.left = `${left + window.scrollX}px`;
+    tip.style.top = `${(below ? r.bottom + 8 : r.top - h - 8) + window.scrollY}px`;
+  };
+  const target = (e: Event) => (e.target instanceof Element ? e.target.closest<HTMLElement>('[data-tip]') : null);
+  document.addEventListener('mouseover', (e) => {
+    const el = target(e);
+    if (el) show(el);
+    else if (current) hide();
+  });
+  document.addEventListener('focusin', (e) => {
+    const el = target(e);
+    if (el) show(el);
+  });
+  document.addEventListener('focusout', hide);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hide();
+  });
+  window.addEventListener('scroll', hide, { passive: true });
+}
+
 // ---------------------------------------------------------------- events
 
 function numberInput(id: string, value: string): void {
@@ -1309,6 +1384,7 @@ function numberInput(id: string, value: string): void {
 }
 
 function bind(): void {
+  setupTips();
   const controls = $('#controls');
   controls.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
