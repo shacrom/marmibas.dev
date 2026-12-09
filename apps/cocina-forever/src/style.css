@@ -1140,3 +1140,33 @@ body:not([data-tab='recetas']) .controls .recipe-only {
   color: var(--muted, currentColor);
   cursor: help;
 }
+
+/* ------------------------------------------------------------ raw materials */
+
+.stats-bar label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.tag.price-barato {
+  color: #bff0cb;
+  border-color: var(--green);
+  background: #14321d;
+}
+
+.tag.price-caro {
+  color: #ffd8d4;
+  border-color: var(--red);
+  background: #3a1410;
+}
+
+.tag.price-sin-datos {
+  color: var(--muted);
+}
+
+.materials-table td {
+  vertical-align: top;
+}
