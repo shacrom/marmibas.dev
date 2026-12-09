@@ -77,3 +77,49 @@ const ORDER: Record<PriceStatus, number> = { barato: 0, normal: 1, caro: 2, 'sin
 export function verdictOrder(v: PriceVerdict): [number, number] {
   return [ORDER[v.status], v.ratio ?? Number.POSITIVE_INFINITY];
 }
+
+export interface IngredientCompare {
+  id: number;
+  qty: number;
+  /** Unit price now and its usual price (copper); the same for vendor items or without history. */
+  now: number;
+  usual: number;
+  /** True when `usual` comes from the history (auction items with MIN_SAMPLES readings). */
+  judged: boolean;
+}
+
+export interface RecipeIngredientsVerdict {
+  status: PriceStatus;
+  /** Cost of one craft's ingredients now ÷ at their usual prices. */
+  ratio: number;
+  parts: IngredientCompare[];
+}
+
+/**
+ * Are a recipe's ingredients cheap or dear right now? Compares one craft's ingredient cost at
+ * today's prices with the same cost at their usual prices. Vendor items and auction items
+ * without enough history count the same on both sides. Null when no ingredient can be judged
+ * or a price is missing.
+ */
+export function recipeIngredientsVerdict(
+  reagents: [number, number][],
+  priceOf: (id: number) => { price: number; where: string } | null,
+  trendOf: (id: number) => TrendPoint | undefined
+): RecipeIngredientsVerdict | null {
+  const parts: IngredientCompare[] = [];
+  let now = 0;
+  let usual = 0;
+  for (const [id, qty] of reagents) {
+    const p = priceOf(id);
+    if (!p || p.price <= 0) return null;
+    const t = p.where === 'ah' ? trendOf(id) : undefined;
+    const judged = !!t && t[5] >= MIN_SAMPLES && t[0] > 0;
+    const u = judged && t ? t[0] : p.price;
+    parts.push({ id, qty, now: p.price, usual: u, judged });
+    now += p.price * qty;
+    usual += u * qty;
+  }
+  if (!parts.some((p) => p.judged) || usual <= 0) return null;
+  const ratio = now / usual;
+  return { status: ratio <= CHEAP_RATIO ? 'barato' : ratio >= DEAR_RATIO ? 'caro' : 'normal', ratio, parts };
+}

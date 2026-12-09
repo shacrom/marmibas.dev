@@ -32,7 +32,7 @@ import {
   type Libro,
 } from './core/libro.js';
 import { ladderCost, wallUnits } from './core/depth.js';
-import { MIN_SAMPLES, paidPrices, priceVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
+import { MIN_SAMPLES, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { limitText, salesPaces } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
@@ -502,6 +502,26 @@ function profitClass(p: number | null): string {
 }
 
 /** «Muro» under the sale price: units listed up to 5 % above the cheapest (Blizzard's last snapshot). */
+/**
+ * Small line under «Coste/plato»: are this recipe's ingredients cheap or dear right now against
+ * their usual price (🧺 Materias primas)? Empty without history.
+ */
+function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
+  const trends = data?.trends;
+  if (!trends) return '';
+  const v = recipeIngredientsVerdict(r.recipe.reagents, (id) => unitPrice(id, ctx), (id) => trends.items[String(id)]);
+  if (!v) return '';
+  const pctTxt = ratioText(v.ratio);
+  const label = v.status === 'barato' ? '🟢 baratos' : v.status === 'caro' ? '🔴 caros' : '🟡 normal';
+  const lines = v.parts.map((p) => {
+    const n = nameOf(p.id).es;
+    if (!p.judged) return `${n}: ${moneyLabel(p.now)}${ctx.vendor[p.id] !== undefined && p.now === ctx.vendor[p.id] ? ' (vendedor)' : ' (sin historial)'}`;
+    return `${n}: ${moneyLabel(p.now)} ahora, habitual ${moneyLabel(p.usual)} (${ratioText(p.now / p.usual)})`;
+  });
+  const title = `Ingredientes de una receta a precio de ahora frente a su precio habitual (mediana de las últimas lecturas horarias de esta subasta):\n${lines.join('\n')}`;
+  return `<small class="ingr price-${v.status}" title="${esc(title)}">ingred. ${label}${v.status === 'normal' ? '' : ` ${pctTxt}`}</small>`;
+}
+
 function wallHtml(r: RecipeRow): string {
   const depth = data?.depth;
   if (!depth) return '';
@@ -529,7 +549,7 @@ function syncTotals(product?: number): void {
           c.innerHTML = html;
         }
       };
-      set('cost', 'num muted', moneyHtml(costPerDish(row)));
+      set('cost', 'num muted', moneyHtml(costPerDish(row)) + ingredientsHtml(row, priceContext()));
       set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
       set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
@@ -547,6 +567,7 @@ function visibleRows(): RecipeRow[] {
 }
 
 function renderTable(): void {
+  const ctx = priceContext();
   const rows = visibleRows()
     .sort((a, b) => {
       const va = sortValue(a, state.sort.key);
@@ -582,7 +603,7 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
-        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}</td>
+        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${wallHtml(r)}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
