@@ -1,6 +1,6 @@
 /** Batch math for planned ingredient costs and profit estimates. */
 import { ladderCost, type Ladder } from './depth.js';
-import { usualPrice, unitPrice, type PriceContext, type RecipeRow } from './calc.js';
+import { trendPrice, unitPrice, type PriceContext, type RecipeRow } from './calc.js';
 
 export interface QuantityResult {
   crafts: number;
@@ -40,7 +40,7 @@ function ingredientBatch(id: number, qtyPerCraft: number, crafts: number, ctx: P
   const auctionCost = walked ? Math.max((current ?? 0) * units, walked.cost) : unit.price * units;
   const short = Boolean((walked ? walked.short : listed !== undefined && listed < units) && !truncated);
   const estimated = Boolean(walked?.short && truncated);
-  const usual = usualPrice(id, ctx.trends);
+  const usual = trendPrice(id, ctx.trends);
   return {
     cost: auctionCost,
     usual: usual === null ? null : usual * units,

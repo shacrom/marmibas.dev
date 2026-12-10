@@ -9,8 +9,10 @@ import type { TrendPoint } from './types.js';
 /** At or below this share of the usual price it is cheap; at or above CHEAP's mirror, dear. */
 export const CHEAP_RATIO = 0.9;
 export const DEAR_RATIO = 1.1;
-/** Readings needed before the median is used (hours of hourly snapshots). */
-export const MIN_SAMPLES = 6;
+/** Readings needed before the median is used for a verdict. */
+export const MIN_SAMPLES = 1;
+/** Readings needed before the median can replace a suspicious auction outlier. */
+export const OUTLIER_MIN_SAMPLES = 6;
 /** Readings for a well-founded median (about a day); fewer are shown as «pocos datos». */
 export const SOLID_SAMPLES = 24;
 

@@ -4,7 +4,7 @@
 import { ladderCost, type MarketDepth } from './depth.js';
 import type { DishLimit } from './limit.js';
 import { ownSoldPerDay, type OwnSales } from './sales.js';
-import { MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
+import { MIN_SAMPLES, OUTLIER_MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
 import type { ItemPrice, Recipe, TrendPoint } from './types.js';
 
 export const OVEN_ITEM_ID = 279982;
@@ -334,6 +334,12 @@ export interface SuggestRules {
 
 /** The dish's usual price when the history has enough readings, else null. */
 export function usualPrice(id: number, trends: Record<string, TrendPoint> | undefined): number | null {
+  const t = trends?.[String(id)];
+  return t && t[5] >= OUTLIER_MIN_SAMPLES && t[0] > 0 ? t[0] : null;
+}
+
+/** Median market price for comparisons that should appear from the first reading. */
+export function trendPrice(id: number, trends: Record<string, TrendPoint> | undefined): number | null {
   const t = trends?.[String(id)];
   return t && t[5] >= MIN_SAMPLES && t[0] > 0 ? t[0] : null;
 }

@@ -33,7 +33,7 @@ import {
   type Libro,
 } from './core/libro.js';
 import { ladderCost, wallUnits } from './core/depth.js';
-import { MIN_SAMPLES, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
+import { paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { publishAdvice, recipePaybackDays } from './core/publish.js';
 import { alerts } from './core/alerts.js';
 import { recipeItemName } from './core/recipe-name.js';
@@ -1206,7 +1206,7 @@ function renderMaterials(): void {
       const status = r.vendor
         ? '<span class="tag">Vendedor</span>'
         : `<span class="tag price-${v.status}" title="${
-            v.ref === null ? `Aún no hay ${MIN_SAMPLES} lecturas de su precio` : `Comparado con su precio habitual (${v.samples} lecturas)`
+            v.ref === null ? 'Aún no hay lecturas de su precio' : `Comparado con su precio habitual (${v.samples} lecturas)`
           }">${VERDICT_LABEL[v.status]}</span>${v.ratio !== null ? ` <small>${ratioText(v.ratio)}</small>` : ''}`;
       const t = r.trend;
       return `<tr>
@@ -1231,7 +1231,7 @@ function renderMaterials(): void {
   );
   const since = trends ? Math.min(...Object.values(trends.items).map((t) => t[6]).filter((x) => x > 0)) : 0;
   const historyNote = trends
-    ? `Precio habitual = mediana del precio mínimo de la subasta, leída cada hora durante los últimos ${trends.days} días (historial desde el ${esc(dateLocal(since))}). Rango normal = la mitad central de esas lecturas (desde ${SOLID_SAMPLES}). Con menos de ${MIN_SAMPLES} lecturas no se juzga.`
+    ? `Precio habitual = mediana del precio de mercado (promedio del 15 % de unidades más baratas), calculada con lecturas horarias de los últimos ${trends.days} días (historial desde el ${esc(dateLocal(since))}). Rango normal = la mitad central de esas lecturas (desde ${SOLID_SAMPLES}). El veredicto se muestra desde la primera lectura y se marca «pocos datos» hasta ${SOLID_SAMPLES} lecturas.`
     : 'Aún no hay historial de precios: se irá llenando cada hora.';
   el.innerHTML = `<h2>🧺 Materias primas</h2>
     <div class="stats-bar">

@@ -1,5 +1,5 @@
 import type { TrendPoint } from '../src/core/types.js';
-import { MIN_SAMPLES } from '../src/core/trends.js';
+import { OUTLIER_MIN_SAMPLES } from '../src/core/trends.js';
 import { describe, expect, it } from 'vitest';
 import {
   ahPrice,
@@ -114,9 +114,12 @@ describe('outlier filter', () => {
   });
 
   it('uses the trend median for an outlier when enough own readings exist', () => {
-    const trends: Record<string, TrendPoint> = { '1': [6175, 6000, 6200, 5800, 6400, MIN_SAMPLES, 100] };
+    const trends: Record<string, TrendPoint> = { '1': [6175, 6000, 6200, 5800, 6400, OUTLIER_MIN_SAMPLES, 100] };
     const usual = usualPrice(1, trends);
     expect(ahPrice(price(8884, 28), usual)).toEqual({ price: 6175, outlier: true });
+    trends['1'] = [6175, 6000, 6200, 5800, 6400, OUTLIER_MIN_SAMPLES - 1, 100];
+    expect(usualPrice(1, trends)).toBeNull();
+    expect(ahPrice(price(8884, 28), usualPrice(1, trends))).toEqual({ price: 8884, outlier: false });
   });
 });
 
