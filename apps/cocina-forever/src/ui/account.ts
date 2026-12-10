@@ -1,18 +1,16 @@
 /**
  * Owner login and the data synced from the player's PC (see server/routes.ts). The page works
- * without it; once logged in, the synced recipes, scan and Libro de Subasta replace the manual
+ * without it; once logged in, the synced recipes and Libro de Subasta replace the manual
  * file loading and the planner settings are saved on the server.
  */
 import type { Libro } from '../core/libro.js';
 import type { SalesCheck } from '../core/salescheck.js';
-import type { ScanRealm } from '../core/scan.js';
 import type { Faction } from '../core/types.js';
 import type { KnownEntry, UiState } from './store.js';
 
 export interface SyncedData {
   lastUpload: { at: number; host: string } | null;
   recipes: Record<string, { account: string; realm: string; mtime: number; syncedAt: number; known: KnownEntry[] }>;
-  scan: { fileTime: number; syncedAt: number; realms: ScanRealm[]; unreadable: string[] } | null;
   libro: { mtime: number; syncedAt: number; libro: Libro } | null;
   settings: OwnerSettings | null;
   settingsAt: number;
@@ -83,7 +81,7 @@ export function latestCharacter(data: SyncedData): string | null {
 
 /** When the game last wrote any synced file (unix seconds). */
 export function pcDataTime(data: SyncedData): number {
-  return Math.max(0, data.scan?.fileTime ?? 0, data.libro?.mtime ?? 0, ...Object.values(data.recipes).map((r) => r.mtime));
+  return Math.max(0, data.libro?.mtime ?? 0, ...Object.values(data.recipes).map((r) => r.mtime));
 }
 
 export function staleWarning(data: SyncedData, now: number): string | null {

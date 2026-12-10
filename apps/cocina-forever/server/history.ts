@@ -1,11 +1,9 @@
 /**
  * Private price history: one JSON document per UTC day in Vercel Blob (`history/YYYY-MM-DD.json`).
  *
- * A reading is appended when Blizzard publishes a snapshot (source "blizzard") and when
- * /api/sync receives a newer Auctionator scan (source "scan"). Appends use the blob ETag
- * compare-and-swap, so concurrent writers never lose readings, and duplicates are skipped.
+ * New readings come from Blizzard snapshots (source "blizzard"). Older scan readings remain
+ * readable for existing history documents. Appends use the blob ETag compare-and-swap.
  */
-import type { ScanRealm } from '../src/core/scan.js';
 import type { Listing } from '../src/core/sales.js';
 import { blobDoc, updateDoc, type DocStore } from './store.js';
 
@@ -14,7 +12,7 @@ export type ScanPoint = [price: number, qty: number | null];
 
 export interface ScanReading {
   source: 'scan';
-  /** Auctionator realm key, e.g. "Soulseeker Alliance". */
+  /** Legacy scan realm key. */
   realm: string;
   /** Scan file time, unix seconds. */
   updated: number;
@@ -113,16 +111,6 @@ export function blizzardReading(house: number, listings: Listing[], updated: num
     items[id] = [item.min, item.qty, Math.round(value / wanted)];
   }
   return { source: 'blizzard', house, updated, at, items };
-}
-
-export function scanReadings(realms: ScanRealm[], fileTime: number, at: number): ScanReading[] {
-  return realms
-    .filter((realm) => Object.keys(realm.items).length > 0)
-    .map((realm) => {
-      const items: Record<string, ScanPoint> = {};
-      for (const [id, it] of Object.entries(realm.items)) items[id] = [it.price, it.qty ?? null];
-      return { source: 'scan', realm: realm.key, updated: fileTime, at, items };
-    });
 }
 
 export type DayStore = (day: string) => DocStore<HistoryDay>;

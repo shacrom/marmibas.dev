@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #0c0a07;
   --bg-2: #16120c;
   --panel: #1b160f;
@@ -779,38 +779,6 @@ button.link {
   margin: 14px 0 0;
   color: var(--muted);
   font-size: 12.5px;
-}
-
-/* ------------------------------------------------------------ price source (Auctionator scan) */
-.src {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 8px;
-  font-size: 10px;
-  line-height: 15px;
-  vertical-align: middle;
-  border: 1px solid var(--border);
-  color: var(--muted);
-}
-
-.src-scan {
-  color: var(--pos);
-  border-color: #2b6a3c;
-}
-
-.scan-line {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.scan-line select {
-  max-width: 100%;
-  font-size: 12px;
-  min-height: 26px;
-  padding: 2px 6px;
 }
 
 /* ------------------------------------------------------------ tabs, stats and charts */

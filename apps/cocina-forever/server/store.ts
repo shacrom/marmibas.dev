@@ -46,7 +46,7 @@ export interface OwnerSettings {
   planHours?: number;
   ovenMinutes: number;
   secondsPerCraft: number;
-  /** Auctionator realm key chosen when several match. */
+  /** Legacy scan realm preference retained for existing settings documents. */
   scanRealm: string | null;
   vendorOverrides: Record<string, number>;
 }
@@ -57,7 +57,8 @@ export interface SyncedState {
   /** Last upload from the PC client. */
   lastUpload: { at: number; host: string } | null;
   recipes: Record<string, CharacterRecipes>;
-  scan: SyncedScan | null;
+  /** Legacy Auctionator scan; new sync uploads never populate it. */
+  scan?: SyncedScan | null;
   libro: SyncedLibro | null;
   settings: OwnerSettings | null;
   settingsAt: number;

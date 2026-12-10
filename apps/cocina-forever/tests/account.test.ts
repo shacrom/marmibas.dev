@@ -12,7 +12,6 @@ function synced(extra: Partial<SyncedData> = {}): SyncedData {
       Ana: { account: 'A', realm: 'R', mtime: NOW - 500, syncedAt: NOW - 60, known: [{ product: 2680, min: 1, max: 1 }] },
       Bea: { account: 'A', realm: 'R', mtime: NOW - 100, syncedAt: NOW - 60, known: [] },
     },
-    scan: { fileTime: NOW - 50, syncedAt: NOW - 60, realms: [], unreadable: [] },
     libro: null,
     settings: null,
     settingsAt: 0,
@@ -53,7 +52,7 @@ describe('page settings ↔ server', () => {
 describe('synced data helpers', () => {
   it('latest character and PC data time', () => {
     expect(latestCharacter(synced())).toBe('Bea');
-    expect(pcDataTime(synced())).toBe(NOW - 50);
+    expect(pcDataTime(synced())).toBe(NOW - 100);
     expect(latestCharacter(synced({ recipes: {} }))).toBeNull();
   });
 
