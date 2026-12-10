@@ -34,8 +34,6 @@ export interface UiState {
   secondsPerCraft: number;
   onlyKnown: boolean;
   hideLosing: boolean;
-  /** Show the batch-profit columns in the recipes table. */
-  quantityView: boolean;
   /** Marks state saved after both recipe filters became on by default (one-time migration). */
   filtersDefaultOn: true;
   character: string;
@@ -81,7 +79,6 @@ export const DEFAULT_STATE: UiState = {
   secondsPerCraft: 3,
   onlyKnown: true,
   hideLosing: true,
-  quantityView: false,
   filtersDefaultOn: true,
   character: DEFAULT_CHARACTER,
   known: {},
@@ -111,6 +108,11 @@ export function loadState(): UiState {
     if ('bags' in stored) {
       // Bag contents from the retired BagBrother.lua support: drop them from storage.
       delete stored.bags;
+      migrated = true;
+    }
+    if ('quantityView' in stored) {
+      // The former optional quantity columns were removed; ignore their saved toggle.
+      delete stored.quantityView;
       migrated = true;
     }
     if (stored.sort && String(stored.sort.key) === 'spd') {

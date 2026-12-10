@@ -126,6 +126,24 @@ h2 {
   gap: 6px;
 }
 
+.make-batches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.planned-cost {
+  display: block;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: help;
+}
+
 #house {
   max-width: 100%;
 }
@@ -887,24 +905,6 @@ body:not([data-tab='recetas']) .controls .recipe-only {
 .table-wrap {
   overflow-x: auto;
   position: relative;
-}
-
-.quantity-col {
-  min-width: 88px;
-  white-space: nowrap;
-}
-
-.quantity-profit {
-  display: block;
-}
-
-.quantity-col small {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 4px;
-  min-height: 1em;
-  font-size: 11px;
 }
 
 .stats-table td.name {
