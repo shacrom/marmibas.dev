@@ -44,7 +44,7 @@ export interface UiState {
   favourites: number[];
   /** Per character: product ids ticked to count for the shopping list. */
   ticks: Record<string, number[]>;
-  /** User-set vendor buy prices (copper). */
+  /** Legacy field retained for compatibility; ignored and omitted when saving. */
   vendorOverrides: Record<string, number>;
   sort: { key: SortKey; dir: 1 | -1 };
   /** «📊 Estadísticas» filters: character ('' = all), period and unbought materials. */
@@ -117,6 +117,11 @@ export function loadState(): UiState {
       delete stored.quantityView;
       migrated = true;
     }
+    if ('vendorOverrides' in stored) {
+      // Vendor prices now come from the known in-game prices and estimates only.
+      delete stored.vendorOverrides;
+      migrated = true;
+    }
     if (stored.sort && String(stored.sort.key) === 'spd') {
       stored.sort.key = 'ownSales';
       migrated = true;
@@ -148,7 +153,7 @@ export function loadState(): UiState {
 
 export function saveState(state: UiState): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    localStorage.setItem(KEY, JSON.stringify(state, (key, value: unknown) => key === 'vendorOverrides' ? undefined : value));
   } catch {
     // Storage full or blocked: settings simply do not persist.
   }

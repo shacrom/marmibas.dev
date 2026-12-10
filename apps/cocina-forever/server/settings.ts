@@ -38,21 +38,12 @@ function text(v: unknown, key: string, pattern: RegExp, nullable = false): strin
 export function parseSettings(raw: unknown): OwnerSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SettingsError('expected an object');
   const o = raw as Record<string, unknown>;
-  const extra = Object.keys(o).filter((k) => k !== 'talent' && !KEYS.includes(k as keyof OwnerSettings));
+  const extra = Object.keys(o).filter((k) => k !== 'talent' && k !== 'vendorOverrides' && !KEYS.includes(k as keyof OwnerSettings));
   if (extra.length) throw new SettingsError(`unknown field ${extra[0]}`);
-  const missing = KEYS.filter((k) => k !== 'favourites' && !(k in o));
+  const missing = KEYS.filter((k) => k !== 'favourites' && k !== 'vendorOverrides' && !(k in o));
   if (missing.length) throw new SettingsError(`missing field ${missing[0]}`);
   if (o.region !== 'eu' && o.region !== 'us') throw new SettingsError('region: invalid');
   if (!FACTIONS.includes(o.faction as Faction)) throw new SettingsError('faction: invalid');
-  const overrides = o.vendorOverrides;
-  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides) || Object.keys(overrides).length > 500) {
-    throw new SettingsError('vendorOverrides: invalid');
-  }
-  const vendorOverrides: Record<string, number> = {};
-  for (const [id, price] of Object.entries(overrides)) {
-    if (!/^\d{1,9}$/.test(id)) throw new SettingsError('vendorOverrides: invalid id');
-    vendorOverrides[id] = numberIn(price, 'vendorOverrides', 0, 1e9) as number;
-  }
   const favouritesRaw = o.favourites ?? [];
   if (!Array.isArray(favouritesRaw) || favouritesRaw.length > 1000 || favouritesRaw.some((id) => !Number.isSafeInteger(id) || (id as number) < 1)) {
     throw new SettingsError('favourites: invalid');
@@ -69,7 +60,7 @@ export function parseSettings(raw: unknown): OwnerSettings {
     ovenMinutes: numberIn(o.ovenMinutes, 'ovenMinutes', 0, 1440) as number,
     secondsPerCraft: numberIn(o.secondsPerCraft, 'secondsPerCraft', 0, 600) as number,
     scanRealm: text(o.scanRealm, 'scanRealm', /^[^\u0000-\u001f\u007f]{1,80}$/, true),
-    vendorOverrides,
+    vendorOverrides: {},
     favourites: [...new Set(favouritesRaw as number[])],
   };
 }

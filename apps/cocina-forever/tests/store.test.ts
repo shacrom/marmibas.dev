@@ -69,6 +69,20 @@ describe('loadState', () => {
     expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).not.toHaveProperty('quantityView');
   });
 
+  it('ignores legacy vendor prices without validating them and never saves them again', () => {
+    const storage = memoryStorage({
+      'cocina-forever:v1': JSON.stringify({ vendorOverrides: 'old invalid value', plan: { '10': 300 } }),
+    });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    const state = loadState();
+    expect(state.plan).toEqual({ '10': 300 });
+    expect(state.vendorOverrides).toEqual({});
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).not.toHaveProperty('vendorOverrides');
+
+    saveState({ ...state, vendorOverrides: { '10': 999 } });
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).not.toHaveProperty('vendorOverrides');
+  });
+
   it('migrates the former Ventas/día sort key to own sales', () => {
     const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ sort: { key: 'spd', dir: 1 } }) });
     (globalThis as { localStorage?: unknown }).localStorage = storage;

@@ -31,7 +31,8 @@ export interface OwnerSettings {
   ovenMinutes: number;
   secondsPerCraft: number;
   scanRealm: string | null;
-  vendorOverrides: Record<string, number>;
+  /** Accepted when reading legacy settings; never written or applied. */
+  vendorOverrides?: Record<string, number>;
   /** Recipe product ids marked as favourites. Optional when reading legacy settings. */
   favourites?: number[];
 }
@@ -53,7 +54,6 @@ export function settingsFromState(state: UiState, scanRealm: string | null): Own
     ovenMinutes: state.ovenMinutes,
     secondsPerCraft: state.secondsPerCraft,
     scanRealm,
-    vendorOverrides: state.vendorOverrides,
     favourites: [...state.favourites],
   };
 }
@@ -72,7 +72,7 @@ export function applySettings(state: UiState, s: OwnerSettings): boolean {
   state.planHours = s.planHours ?? 2;
   state.ovenMinutes = s.ovenMinutes;
   state.secondsPerCraft = s.secondsPerCraft;
-  state.vendorOverrides = { ...s.vendorOverrides };
+  state.vendorOverrides = {};
   if (s.favourites) state.favourites = [...s.favourites];
   return houseChanged;
 }

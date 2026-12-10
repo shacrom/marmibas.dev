@@ -21,10 +21,11 @@ function synced(extra: Partial<SyncedData> = {}): SyncedData {
 }
 
 describe('page settings ↔ server', () => {
-  it('the page sends exactly what the server accepts', () => {
+  it('the page omits legacy vendor overrides and the server normalizes them away', () => {
     const state = { ...structuredClone(DEFAULT_STATE), budgetGold: 12.5, vendorOverrides: { '2678': 10 } };
     const s = settingsFromState(state, 'PvP Alliance');
-    expect(parseSettings(JSON.parse(JSON.stringify(s)))).toEqual(s);
+    expect(s).not.toHaveProperty('vendorOverrides');
+    expect(parseSettings({ ...JSON.parse(JSON.stringify(s)), vendorOverrides: { invalid: 'ignored' } })).toMatchObject({ vendorOverrides: {} });
   });
 
   it('validates planner hours from 0.25 to 24', () => {
@@ -38,13 +39,14 @@ describe('page settings ↔ server', () => {
   it('applies saved settings and says when the auction house changed', () => {
     const state = structuredClone(DEFAULT_STATE);
     expect(settingsFromState(state, null)).not.toHaveProperty('talent');
-    const saved = { ...settingsFromState(state, null), talent: 20, faction: 'horde' as const, character: 'Ana' };
+    const saved = { ...settingsFromState(state, null), talent: 20, faction: 'horde' as const, character: 'Ana', vendorOverrides: { '159': 200 } };
     state.region = 'us';
     state.ruleset = 'blackwater';
     expect(applySettings(state, saved)).toBe(true);
     expect(state).toMatchObject({ region: 'eu', ruleset: 'pvp', faction: 'alliance' });
     expect(state).not.toHaveProperty('talent');
     expect(state.character).toBe('Ana');
+    expect(state.vendorOverrides).toEqual({});
     expect(applySettings(state, saved)).toBe(false);
   });
 });
