@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { favouriteReagents, favouriteShopping } from '../src/core/favourites.js';
+import { favouriteReagents, recipeShopping } from '../src/core/favourites.js';
 import type { Recipe } from '../src/core/types.js';
 
 const recipe = (product: number, reagents: [number, number][]): Recipe => ({
@@ -26,11 +26,11 @@ describe('favouriteReagents', () => {
   });
 });
 
-describe('favouriteShopping', () => {
-  it('aggregates planned units and chooses the cheaper bulk source', () => {
-    expect(favouriteShopping(
+describe('recipeShopping', () => {
+  it('aggregates only selected (ticked) recipe ids and chooses the cheaper bulk source', () => {
+    expect(recipeShopping(
       [recipe(10, [[1, 2], [2, 1]]), recipe(11, [[1, 1]])],
-      [10, 11],
+      [10],
       { 10: 1, 11: 2 },
       {
         prices: { 1: { name: 'one', icon: '', minp: 100, qty: 4 }, 2: { name: 'two', icon: '', minp: 50, qty: 4 } },
@@ -38,13 +38,13 @@ describe('favouriteShopping', () => {
         depth: { at: 1, items: { 1: [[100, 2], [200, 2]] } },
       },
     )).toEqual([
-      { id: 1, products: [10, 11], units: 4, where: 'vendor', unitPrice: 120, cost: 480 },
+      { id: 1, products: [10], units: 2, where: 'ah', unitPrice: 100, cost: 200 },
       { id: 2, products: [10], units: 1, where: 'ah', unitPrice: 50, cost: 50 },
     ]);
   });
 
-  it('keeps unplanned favourite ingredients with a null unit total and cost', () => {
-    expect(favouriteShopping(
+  it('keeps unplanned selected recipe ingredients with a null unit total and cost', () => {
+    expect(recipeShopping(
       [recipe(10, [[1, 2]])], [10], {},
       { prices: { 1: { name: 'one', icon: '', minp: 100, qty: 4 } }, vendor: {} },
     )).toEqual([{ id: 1, products: [10], units: null, where: 'ah', unitPrice: 100, cost: null }]);

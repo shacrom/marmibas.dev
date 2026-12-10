@@ -9,11 +9,11 @@ export interface FavouriteReagent {
   units: number;
 }
 
-export interface FavouriteShoppingItem {
+export interface RecipeShoppingItem {
   id: number;
-  /** Favourite recipe product ids that use this reagent. */
+  /** Recipe product ids that use this reagent. */
   products: number[];
-  /** Null when none of the favourite recipes using this reagent has a planned quantity. */
+  /** Null when none of the recipes using this reagent has a planned quantity. */
   units: number | null;
   where: 'ah' | 'vendor' | null;
   unitPrice: number | null;
@@ -44,14 +44,14 @@ export function favouriteReagents(
   return [...aggregated.values()].sort((a, b) => a.id - b.id);
 }
 
-/** Aggregate favourite recipe needs and price each planned batch using the normal bulk choice. */
-export function favouriteShopping(
+/** Aggregate selected recipe needs and price each planned batch using the normal bulk choice. */
+export function recipeShopping(
   recipes: Recipe[],
-  favourites: Iterable<number>,
+  selectedRecipes: Iterable<number>,
   quantities: Record<string, number>,
   ctx: PriceContext,
-): FavouriteShoppingItem[] {
-  const wanted = new Set(favourites);
+): RecipeShoppingItem[] {
+  const wanted = new Set(selectedRecipes);
   const aggregated = new Map<number, { products: number[]; units: number; hasQuantity: boolean }>();
   for (const recipe of recipes) {
     if (!wanted.has(recipe.product)) continue;

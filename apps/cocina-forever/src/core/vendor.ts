@@ -1,7 +1,6 @@
 /**
  * Cooking reagents sold by vendors. Known prices take precedence; remaining buy prices are
- * estimated as 4 × the vendor sell price Wowhead shows (the usual Classic ratio). The user
- * can override any ingredient's vendor price in the shopping list.
+ * estimated as 4 × the vendor sell price Wowhead shows (the usual Classic ratio).
  */
 export const VENDOR_REAGENTS = [
   159, // Refreshing Spring Water

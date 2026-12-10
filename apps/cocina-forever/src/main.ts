@@ -25,7 +25,7 @@ import {
   sellTiming as dishSellTiming,
 } from './core/calc.js';
 import { quantityFor } from './core/quantity.js';
-import { favouriteReagents, favouriteShopping } from './core/favourites.js';
+import { favouriteReagents, recipeShopping } from './core/favourites.js';
 import { PLANNER_OVERHEAD } from './core/planner.js';
 import {
   appNameIndex,
@@ -188,7 +188,6 @@ function priceContext(): PriceContext {
     recipes: data?.recipes ?? [],
     trends: data?.trends?.items,
     staticItems: STATIC_DATA.items,
-    vendorOverrides: state.vendorOverrides,
     includeKnownVendorPrices: true,
   });
   priceSources = sources;
@@ -749,18 +748,20 @@ function renderTable(): void {
 
 function renderFavouriteShopping(): void {
   const el = $('#shopping');
+  const tickedRecipes = data?.recipes.filter((r) => tickedFor(state).has(r.product)) ?? [];
+  const count = tickedRecipes.length;
+  const countLabel = `${count} ${count === 1 ? 'receta marcada' : 'recetas marcadas'}`;
+  const emptyMessage = 'Marca con la casilla las recetas que vas a cocinar para ver aquí lo que tienes que comprar.';
   if (!data) {
-    el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">0 favoritas</span></h2><p class="empty">Marca recetas con ★ para tener aquí tu lista de la compra</p>`;
+    el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">0 recetas marcadas</span></h2><p class="empty">${emptyMessage}</p>`;
     return;
   }
-  const favouriteRecipes = data.recipes.filter((r) => state.favourites.includes(r.product));
-  const count = favouriteRecipes.length;
-  const countLabel = `${count} ${count === 1 ? 'favorita' : 'favoritas'}`;
   if (!count) {
-    el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">${countLabel}</span></h2><p class="empty">Marca recetas con ★ para tener aquí tu lista de la compra</p>`;
+    el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">${countLabel}</span></h2><p class="empty">${emptyMessage}</p>`;
     return;
   }
-  const lines = favouriteShopping(data.recipes, state.favourites, state.plan, priceContext());
+  const tickedProducts = tickedRecipes.map((r) => r.product);
+  const lines = recipeShopping(data.recipes, tickedProducts, state.plan, priceContext());
   const total = lines.reduce((sum, line) => sum + (line.cost ?? 0), 0);
   const content = lines.map((line) => {
     const names = line.products.map((product) => itemDisplayName(product)).join(', ');
@@ -774,9 +775,10 @@ function renderFavouriteShopping(): void {
     const buyUnit = bulkUnitPrice(line.id, line.units ?? 1, priceContext());
     const worth = limiting && buyUnit ? buyUnit.price <= limiting.max! : false;
     const maxLabel = limiting
-      ? `<small class="max-verdict ${worth ? 'pos' : 'neg'}" title="La receta que limita es ${esc(nameOf(limiting.row.product).es)}; se usa el menor máximo rentable entre tus favoritas.">Máx. rentable ${moneyHtml(limiting.max)} · ${worth ? '🟢 compra' : '🔴 no compensa'}</small>`
+      ? `<small class="max-verdict ${worth ? 'pos' : 'neg'}" title="La receta que limita es ${esc(nameOf(limiting.row.product).es)}; se usa el menor máximo rentable entre las recetas marcadas.">Máx. rentable ${moneyHtml(limiting.max)} · ${worth ? '🟢 compra' : '🔴 no compensa'}</small>`
       : '';
-    return `<div class="shopping-list-row"><button class="shopping-line" type="button" data-shopping-products="${products}"><span class="shopping-item">${icon(line.id)}<span><b>${esc(nameOf(line.id).es)}</b><small>para ${esc(names)}</small>${maxLabel}</span></span><span class="shopping-amount">${line.units === null ? '—' : num(line.units)}</span><span class="where-tag w-${line.where === 'vendor' ? 'vendor' : 'ah'}">${source}</span><span class="shopping-cost">${line.cost === null ? '—' : moneyHtml(line.cost)}</span>${line.units === null ? '<small class="shopping-note">pon una cantidad en Hacer</small>' : ''}</button><button class="link vendor-edit" data-id="${line.id}" type="button" title="Marcar precio de vendedor">✎ vendedor</button></div>`;
+    const unplannedNote = line.units === null ? '<small class="shopping-note">pon una cantidad en Hacer</small>' : '';
+    return `<div class="shopping-list-row"><button class="shopping-line" type="button" data-shopping-products="${products}"><span class="shopping-item">${icon(line.id)}<b>${esc(nameOf(line.id).es)}</b></span><span class="shopping-cost">${line.cost === null ? '—' : moneyHtml(line.cost)}</span><span class="shopping-meta"><span class="shopping-amount">${line.units === null ? '—' : num(line.units)} u.</span><span class="shopping-meta-separator">·</span><span class="where-tag w-${line.where === 'vendor' ? 'vendor' : 'ah'}">${source}</span><span class="shopping-meta-separator">·</span><span class="shopping-recipes">para ${esc(names)}</span></span><span class="shopping-detail">${maxLabel}${unplannedNote}</span></button></div>`;
   }).join('');
   el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">${countLabel}</span></h2><div class="shopping-lines">${content || '<p class="empty">Estas recetas no tienen ingredientes.</p>'}</div><footer class="shopping-total"><span>Total</span><b>${moneyHtml(total)}</b></footer>`;
 }
@@ -817,20 +819,17 @@ function renderShopping(): void {
   const ingredients = [...list.ingredients].sort((a, b) => b.cost - a.cost);
   const ingCards = ingredients
     .map((i) => {
-      const vendorEditable = i.unit?.where === 'vendor' || state.vendorOverrides[i.id] !== undefined;
       const vendorPriceTitle = i.unit?.where !== 'vendor'
         ? ''
-        : state.vendorOverrides[i.id] !== undefined
-          ? 'Precio de vendedor personalizado'
-          : KNOWN_VENDOR_PRICES[i.id] !== undefined
-            ? 'Precio real del mercader (leído en juego el 10/12/2026)'
-            : 'Precio estimado del mercader (4 × precio de venta del objeto)';
+        : KNOWN_VENDOR_PRICES[i.id] !== undefined
+          ? 'Precio real del mercader (leído en juego el 10/12/2026)'
+          : 'Precio estimado del mercader (4 × precio de venta del objeto)';
       return `<div class="card ing">
         ${icon(i.id, 'lg')}
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
           <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted"><span${vendorPriceTitle ? ` title="${esc(vendorPriceTitle)}"` : ''}>${moneyHtml(i.unit?.price)}/u</span>${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''} ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
+          <div class="muted"><span${vendorPriceTitle ? ` title="${esc(vendorPriceTitle)}"` : ''}>${moneyHtml(i.unit?.price)}/u</span>${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''}</div>
         </div>
         <div class="ing-cost">${moneyHtml(i.cost)}</div>
       </div>`;
@@ -1588,7 +1587,8 @@ function bind(): void {
     renderTabs();
   });
   $('#tab-materias').addEventListener('click', (e) => {
-    const t = (e.target as HTMLElement).closest<HTMLButtonElement>('#materialsAll, #materialsFavourites');
+    const target = e.target as HTMLElement;
+    const t = target.closest<HTMLButtonElement>('#materialsAll, #materialsFavourites');
     if (!t) return;
     materialsAll = t.id === 'materialsAll';
     renderMaterials();
@@ -1711,20 +1711,6 @@ function bind(): void {
       }
       renderTable();
       return;
-    }
-    if (t.classList.contains('vendor-edit')) {
-      const id = t.dataset.id as string;
-      const current = state.vendorOverrides[id];
-      const answer = window.prompt(
-        `Precio de vendedor de ${nameOf(Number(id)).es} en cobre (vacío = quitar):`,
-        current !== undefined ? String(current) : ''
-      );
-      if (answer === null) return;
-      const v = Math.round(Number(answer));
-      if (answer.trim() === '' || !Number.isFinite(v) || v <= 0) delete state.vendorOverrides[id];
-      else state.vendorOverrides[id] = v;
-      persist();
-      renderAll();
     }
   });
   const highlightShoppingLine = (target: EventTarget | null) => {

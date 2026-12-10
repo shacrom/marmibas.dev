@@ -346,12 +346,14 @@ a:focus-visible {
 }
 
 .shopping {
-  flex: 1 1 340px;
+  flex: 1 1 380px;
+  min-width: 0;
   padding: 14px;
   position: sticky;
   top: 10px;
   max-height: calc(100vh - 20px);
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .empty {
@@ -507,22 +509,21 @@ tr.shopping-highlight > td {
 .shopping-lines {
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
 
 .shopping-list-row {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  min-width: 0;
   border-bottom: 1px solid var(--border-soft);
 }
 
 .shopping-line {
   display: grid;
-  grid-template-columns: minmax(110px, 1fr) auto auto auto;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 auto;
-  width: auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 8px;
+  width: 100%;
+  min-width: 0;
   padding: 7px 5px;
   border: 1px solid transparent;
   border-bottom-color: transparent;
@@ -540,54 +541,78 @@ tr.shopping-highlight > td {
   outline: none;
 }
 
-.shopping-list-row > .vendor-edit {
-  flex: none;
-  white-space: nowrap;
-}
-
 .shopping-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shopping-item .icon,
+.shopping-item .icon-sm {
+  flex: none;
+}
+
+.shopping-item b {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .shopping-item > span {
   min-width: 0;
 }
 
-.shopping-item b,
-.shopping-item small {
-  display: block;
+.shopping-meta,
+.shopping-detail {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
-.shopping-item b,
-.shopping-item small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shopping-item small,
+.shopping-meta,
 .shopping-note {
   color: var(--muted);
   font-size: 10px;
 }
 
-.shopping-amount,
-.shopping-cost {
-  white-space: nowrap;
+.shopping-meta-separator {
+  color: var(--muted);
+}
+
+.shopping-amount {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .shopping-cost {
   color: var(--gold-soft);
   text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.shopping-recipes {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shopping-detail {
+  font-size: 11px;
+}
+
+.shopping-detail small {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .shopping-note {
-  grid-column: 1 / -1;
-  margin-left: 35px;
+  color: var(--muted);
 }
 
 .shopping-total {

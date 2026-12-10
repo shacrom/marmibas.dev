@@ -18,7 +18,7 @@ describe('vendor prices', () => {
     });
   });
 
-  it('keeps the user vendor override above the known price and carries fractions through costs', () => {
+  it('ignores legacy overrides and carries known-price fractions through costs', () => {
     const { ctx } = buildPriceContext({
       prices: {},
       updated: 0,
@@ -27,7 +27,7 @@ describe('vendor prices', () => {
       vendorOverrides: { '159': 7 },
       includeKnownVendorPrices: true,
     });
-    expect(ctx.vendor['159']).toBe(7);
+    expect(ctx.vendor['159']).toBe(KNOWN_VENDOR_PRICES[159]);
 
     const prices: PriceContext = { prices: {}, vendor: { 159: KNOWN_VENDOR_PRICES[159] as number } };
     expect(recipeCost([[159, 2]], prices)).toEqual({ cost: 9.2, complete: true, missing: [] });
