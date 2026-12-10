@@ -17,6 +17,7 @@ export const DEFAULT_OWNER_SETTINGS: OwnerSettings = {
   secondsPerCraft: 3,
   scanRealm: null,
   vendorOverrides: {},
+  favourites: [],
 };
 
 const KEYS = Object.keys(DEFAULT_OWNER_SETTINGS) as (keyof OwnerSettings)[];
@@ -39,7 +40,7 @@ export function parseSettings(raw: unknown): OwnerSettings {
   const o = raw as Record<string, unknown>;
   const extra = Object.keys(o).filter((k) => k !== 'talent' && !KEYS.includes(k as keyof OwnerSettings));
   if (extra.length) throw new SettingsError(`unknown field ${extra[0]}`);
-  const missing = KEYS.filter((k) => !(k in o));
+  const missing = KEYS.filter((k) => k !== 'favourites' && !(k in o));
   if (missing.length) throw new SettingsError(`missing field ${missing[0]}`);
   if (o.region !== 'eu' && o.region !== 'us') throw new SettingsError('region: invalid');
   if (!FACTIONS.includes(o.faction as Faction)) throw new SettingsError('faction: invalid');
@@ -51,6 +52,10 @@ export function parseSettings(raw: unknown): OwnerSettings {
   for (const [id, price] of Object.entries(overrides)) {
     if (!/^\d{1,9}$/.test(id)) throw new SettingsError('vendorOverrides: invalid id');
     vendorOverrides[id] = numberIn(price, 'vendorOverrides', 0, 1e9) as number;
+  }
+  const favouritesRaw = o.favourites ?? [];
+  if (!Array.isArray(favouritesRaw) || favouritesRaw.length > 1000 || favouritesRaw.some((id) => !Number.isSafeInteger(id) || (id as number) < 1)) {
+    throw new SettingsError('favourites: invalid');
   }
   return {
     region: o.region,
@@ -65,6 +70,7 @@ export function parseSettings(raw: unknown): OwnerSettings {
     secondsPerCraft: numberIn(o.secondsPerCraft, 'secondsPerCraft', 0, 600) as number,
     scanRealm: text(o.scanRealm, 'scanRealm', /^[^\u0000-\u001f\u007f]{1,80}$/, true),
     vendorOverrides,
+    favourites: [...new Set(favouritesRaw as number[])],
   };
 }
 

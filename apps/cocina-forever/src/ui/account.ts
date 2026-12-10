@@ -32,6 +32,8 @@ export interface OwnerSettings {
   secondsPerCraft: number;
   scanRealm: string | null;
   vendorOverrides: Record<string, number>;
+  /** Recipe product ids marked as favourites. Optional when reading legacy settings. */
+  favourites?: number[];
 }
 
 /** The PC has not uploaded for this long: show a warning. */
@@ -52,6 +54,7 @@ export function settingsFromState(state: UiState, scanRealm: string | null): Own
     secondsPerCraft: state.secondsPerCraft,
     scanRealm,
     vendorOverrides: state.vendorOverrides,
+    favourites: [...state.favourites],
   };
 }
 
@@ -70,6 +73,7 @@ export function applySettings(state: UiState, s: OwnerSettings): boolean {
   state.ovenMinutes = s.ovenMinutes;
   state.secondsPerCraft = s.secondsPerCraft;
   state.vendorOverrides = { ...s.vendorOverrides };
+  if (s.favourites) state.favourites = [...s.favourites];
   return houseChanged;
 }
 
