@@ -10,7 +10,7 @@ function row(over: Partial<RecipeRow> = {}): RecipeRow {
   return {
     recipe: { recipe: null, spell: product, name: 'Tea', product, qty: 1, reagents: [], taughtBy: [], skill: 1 },
     product, known: true, oven: false, dishes: 1, cost: 10, complete: true, ovenCost: 0,
-    sell: { price: 1000, outlier: false }, profit: 940, soldPerDay: 100, soldSource: 'umbral',
+    sell: { price: 1000, outlier: false }, profit: 940, soldPerDay: 100, ownSoldPerDay: null,
     listed: 100, stockDays: 1, suggested: 10, limit: { dishes: 100, perDay: 100, source: 'market' }, cap: null,
     ...over,
   };
@@ -51,6 +51,10 @@ describe('publishAdvice', () => {
     const depth: PriceContext = { ...ctx, depth: { at: 1, items: { '7676': [[500, 20], [999, 200]] } } };
     const advice = publishAdvice(row({ soldPerDay: 10 }), depth, undefined, settings);
     expect(advice?.dia).toBe(0);
+  });
+
+  it('keeps the suggested price but has no quantity without market sales data', () => {
+    expect(publishAdvice(row({ soldPerDay: null }), ctx, undefined, settings)).toEqual({ precio: 999, dia: null, esperar: false });
   });
 
   it('returns null for outlier sell prices', () => {

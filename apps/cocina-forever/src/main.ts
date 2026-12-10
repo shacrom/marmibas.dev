@@ -37,12 +37,12 @@ import { MIN_SAMPLES, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_
 import { publishAdvice, recipePaybackDays } from './core/publish.js';
 import { alerts } from './core/alerts.js';
 import { recipeItemName } from './core/recipe-name.js';
-import { limitText, salesPaces } from './core/limit.js';
+import { limitText } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml, moneyLabel } from './core/money.js';
-import { CHECK_MIN_HOURS, checkNotes, withUmbral, type CheckNote, type SalesCheck } from './core/salescheck.js';
+import { CHECK_MIN_HOURS, checkNotes, type CheckNote, type SalesCheck } from './core/salescheck.js';
 import { pickRealm, type PriceSource } from './core/scan.js';
 import { applyScan as applyLibroScan } from './core/game-scan.js';
 import { salesByHour } from './core/sales-by-hour.js';
@@ -187,16 +187,19 @@ function priceContext(): PriceContext {
     prices: data?.prices ?? {},
     updated: data?.updated ?? 0,
     recipes: data?.recipes ?? [],
-    scanItems: activeScan().items,
+    trends: data?.trends?.items,
+    scanItems: ownerUser ? activeScan().items : null,
     staticItems: STATIC_DATA.items,
     vendorOverrides: state.vendorOverrides,
   });
   priceSources = sources;
   if (data?.depth) ctx.depth = data.depth;
+  if (ctx.depth) for (const [id, source] of Object.entries(sources)) if (source === 'scan') delete ctx.depth.items[id];
   const gameScan = ownerUser ? libro.escaneo : null;
-  const applied = applyLibroScan(ctx, gameScan, data?.updated ?? 0, Date.now() / 1000);
+  const scanTimes = Object.fromEntries(Object.entries(activeScan().items ?? {}).map(([id, item]) => [id, item.time]));
+  const applied = applyLibroScan(ctx, gameScan, data?.updated ?? 0, Date.now() / 1000, scanTimes);
   if (gameScan && applied.count) for (const [id, item] of Object.entries(gameScan.items)) {
-    if (item.t > (data?.updated ?? 0) && item.t <= Date.now() / 1000 && Date.now() / 1000 - item.t < 6 * 3600 && item.min > 0) priceSources[id] = 'scan';
+    if (item.t >= Math.max(data?.updated ?? 0, scanTimes[id] ?? 0) && item.t <= Date.now() / 1000 && Date.now() / 1000 - item.t < 6 * 3600 && item.min > 0) priceSources[id] = 'scan';
   }
   return applied.ctx;
 }
@@ -209,13 +212,19 @@ function activeScan(): { key: string | null; candidates: string[]; items: Stored
 }
 
 /**
- * «Umbral» marker for an auction price, only while a scan is loaded and the price does not come
- * from it. Scan prices carry no marker: with a scan loaded they are the norm.
+ * Shows the source time for the auction price used for this item.
  */
 function sourceTag(id: number, outlier = false): string {
-  if (!scan) return '';
-  const src = outlier ? 'umbral' : (priceSources[id] ?? 'umbral');
-  return src === 'scan' ? '' : '<span class="src src-umbral" title="Este precio no está en tu escaneo de Auctionator: es de Umbral Market">Umbral</span>';
+  if (!priceSources[id]) return '';
+  if (outlier) {
+    const trend = data?.trends?.items[String(id)];
+    return trend ? `<span class="src" title="Precio habitual: mediana de ${trend[5]} lecturas desde ${timeLocal(trend[6])}">Habitual</span>` : '';
+  }
+  const src = priceSources[id];
+  const scanItem = activeScan().items?.[String(id)];
+  const gameItem = ownerUser ? libro.escaneo?.items[String(id)] : undefined;
+  const time = src === 'scan' ? Math.max(gameItem?.t ?? 0, scanItem?.time ?? 0) : data?.updated ?? 0;
+  return `<span class="src" title="Precio del ${src === 'scan' ? 'escaneo del juego' : 'snapshot de Blizzard'}: ${time ? timeLocal(time) : 'hora desconocida'}">${src === 'scan' ? 'Escaneo' : 'Blizzard'}</span>`;
 }
 
 function plan(): Map<number, number> {
@@ -387,9 +396,9 @@ function renderHeader(): void {
       <div class="ctl-row">
         ${numField('talent', 'Talento %', 'Legado Maestro cocinero: 10 % por rango de sacar un plato extra', state.talent, 'min="0" max="50" step="10"')}
         ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
-        ${numField('maxPerDish', 'Máx. recetas/plato', 'Vacío = límite automático: ventas del mercado × Cuota, o tu ritmo de ventas (Libro de Subasta)', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
+        ${numField('maxPerDish', 'Máx. recetas/plato', 'Ventas/día: sin datos fiables; no hay límite automático todavía', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
         ${numField('minCrafts', 'Recetas mín.', '✨ Sugerir propone al menos estas recetas de cada plato (con el talento dan más platos), y solo si siguen dejando beneficio a esa cantidad', state.minCrafts, 'min="1" max="100000" step="1"')}
-        ${numField('minSoldPerDay', 'Ventas mín./día', '✨ Sugerir no propone platos que se vendan menos que esto al día', state.minSoldPerDay, 'min="0" max="1000000" step="1"')}
+        ${numField('minSoldPerDay', 'Ventas mín./día', '✨ Sugerir no puede filtrar por ventas mientras no haya una cifra fiable', state.minSoldPerDay, 'min="0" max="1000000" step="1"')}
         ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
         ${numField('secondsPerCraft', 's/receta', "Segundos por receta (Cookie's Stirring Rod: −25 %)", state.secondsPerCraft, 'min="0.5" max="10" step="0.25"')}
@@ -431,24 +440,24 @@ function shortUtc(unix: number): string {
 
 function renderSource(): void {
   const el = $('#source');
-  const credit = `<a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Data by Umbral Market</a>`;
+  const credit = `<a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Umbral Market</a>`;
   if (!data) {
     el.removeAttribute('title');
     el.innerHTML = `${loadError ? `<span class="err">⚠ ${esc(loadError)}</span>` : 'Cargando precios…'} · ${credit}`;
     return;
   }
   const faction = { alliance: 'Alianza', horde: 'Horda', neutral: 'Blackwater' }[data.faction];
-  el.title = `Volcado de Blizzard: ${timeUtc(data.updated)} · Umbral Market: leído ${timeLocal(data.scanned)}, en caché ${timeLocal(data.fetchedAt)} · casa ${data.house}`;
+  el.title = `Precios: foto de Blizzard ${data.updated ? timeLocal(data.updated) : 'sin datos'}; escaneo del juego en cada objeto. Umbral Market, leído ${timeLocal(data.scanned)}, caché ${timeLocal(data.fetchedAt)} · casa ${data.house}`;
   el.innerHTML = `
-    <span>🕒 <b>${shortUtc(data.updated)}</b></span><span class="sep"> · </span><span>${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction}</span>
+    <span>🕒 <b>Foto de Blizzard ${shortUtc(data.updated)}</b></span><span class="sep"> · </span><span>${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction}</span>
     ${renderScanSource()}
-    ${ownerUser && libro.escaneo ? (() => { const n = Object.values(libro.escaneo!.items).filter(i => i.t > data!.updated && Date.now() / 1000 - i.t < 21600).length; const mins = Math.max(0, Math.floor((Date.now() / 1000 - libro.escaneo!.t) / 60)); return n ? `<span class="sep"> · </span><span>Precios: escaneo del juego de hace ${mins} min (${n} objetos)</span>` : ''; })() : ''}
+    ${ownerUser && libro.escaneo ? (() => { const n = Object.values(libro.escaneo!.items).filter(i => i.t >= data!.updated && Date.now() / 1000 - i.t < 21600).length; const mins = Math.max(0, Math.floor((Date.now() / 1000 - libro.escaneo!.t) / 60)); return n ? `<span class="sep"> · </span><span>Escaneo del juego de hace ${mins} min (${n} objetos)</span>` : ''; })() : ''}
     ${loadError ? `<span class="sep"> · </span><span class="err" title="${esc(loadError)}">⚠ datos antiguos</span>` : ''}
     <span class="sep"> · </span>${credit}`;
 }
 
 function renderScanSource(): string {
-  if (!scan || !data) return '';
+  if (!ownerUser || !scan || !data) return '';
   const { key, candidates } = activeScan();
   const picker =
     candidates.length > 1
@@ -476,11 +485,6 @@ function computeRows(): RecipeRow[] {
     settings: settings(),
     ownSales: data.ownSales,
     plan: plan(),
-    paces: salesPaces(libro, {
-      character: state.character === DEFAULT_CHARACTER ? null : state.character,
-      now: Math.floor(Date.now() / 1000),
-      appNames: appNameIndex(STATIC_DATA.items),
-    }),
   });
   return rowsCache;
 }
@@ -507,8 +511,8 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
       return r.sell?.price ?? -Infinity;
     case 'publish':
       return publishAdvice(r, priceContext(), data?.trends?.items, settings())?.precio ?? -Infinity;
-    case 'spd':
-      return r.soldPerDay;
+    case 'ownSales':
+      return r.ownSoldPerDay ?? -Infinity;
     case 'make':
       return state.plan[r.product] ?? 0;
   }
@@ -522,7 +526,7 @@ const COLUMNS: [SortKey, string, string][] = [
   ['name', 'Plato', ''],
   ['known', 'Sé', 'center'],
   ['oven', 'Dónde', 'center'],
-  ['spd', 'Ventas/día', 'num'],
+  ['ownSales', 'Ventas/día', 'num'],
   ['cost', 'Coste/plato', 'num'],
   ['breakeven', 'Vender desde', 'num'],
   ['price', 'Precio venta', 'num'],
@@ -632,8 +636,8 @@ function wallHtml(r: RecipeRow): string {
   const depth = data?.depth;
   if (!depth) return '';
   const wall = wallUnits(depth.items[String(r.product)]);
-  const crowded = wall > Math.max(1, r.soldPerDay);
-  const title = `${num(wall)} unidades a la venta hasta un 5 % por encima del precio más barato (subasta de Blizzard de las ${timeUtc(depth.at)}). ${crowded ? 'Son más de las que se venden en un día: tardarás en vender o tendrás que bajar el precio.' : 'Se venden en menos de un día.'}`;
+  const crowded = r.soldPerDay !== null && wall > Math.max(1, r.soldPerDay);
+  const title = `${num(wall)} unidades a la venta hasta un 5 % por encima del precio más barato (subasta de Blizzard de las ${timeUtc(depth.at)}). ${r.soldPerDay === null ? 'Ventas/día: sin datos fiables todavía.' : crowded ? 'Son más de las que se venden en un día: tardarás en vender o tendrás que bajar el precio.' : 'Se venden en menos de un día.'}`;
   return `<small class="wall ${crowded ? 'crowded' : ''}" title="${esc(title)}">${num(wall)} u. a ≤ +5 %</small>`;
 }
 
@@ -720,7 +724,7 @@ function renderTable(): void {
       const totalCls = moneyClass(total);
       const flags = [
         !r.complete ? '<span class="tag warn" title="Falta el precio de algún ingrediente">coste incompleto</span>' : '',
-        r.sell?.outlier ? '<span class="tag warn" title="Precio disparado con pocas unidades y casi sin ventas: se usa la venta media de TSM">precio raro</span>' : '',
+        r.sell?.outlier ? '<span class="tag warn" title="Pocas unidades y precio muy por encima del habitual">precio raro</span>' : '',
       ].join('');
       const learn = r.known ? '' : `<div class="learn">Se aprende: ${esc(learnText(r.product, r.recipe.taughtBy))}</div>`;
       const publish = publishAdvice(r, ctx, data?.trends?.items, settings());
@@ -733,16 +737,16 @@ function renderTable(): void {
         : '';
       return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
-        <td class="num" title="${esc(limitText(r.limit, r.cap))}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested || ''}" aria-label="Recetas de ${esc(n.es)}"></td>
+        <td class="num" title="${esc(r.limit ? limitText(r.limit, r.cap) : 'Ventas/día: sin datos fiables todavía')}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested ?? '—'}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
         <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
-        <td class="num"${r.soldSource === 'own' ? ` title="${OWN_SALES_TITLE}"` : ''}>${num(r.soldPerDay, r.soldPerDay < 10 ? 1 : 0)}${r.soldSource === 'own' ? '<sup class="own-mark" aria-label="Estimación propia">◆</sup>' : ''}</td>
+        <td class="num"${r.ownSoldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${OWN_SALES_TITLE}"`}>${r.ownSoldPerDay === null ? '—' : `${num(r.ownSoldPerDay, r.ownSoldPerDay < 10 ? 1 : 0)}<sup class="own-mark" aria-label="Estimación propia">◆</sup>`}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
-        <td class="num" title="${esc(sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual; las unidades por día descuentan la profundidad publicada por debajo.')}">${publish ? `${moneyHtml(publish.precio)} · ${num(publish.dia)} /día${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
+        <td class="num" title="${esc(publish?.dia === null ? 'Ventas/día: sin datos fiables todavía' : sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual.')}">${publish ? `${moneyHtml(publish.precio)}${publish.dia === null ? '' : ` · ${num(publish.dia)} /día`}${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
@@ -825,7 +829,7 @@ function renderShopping(): void {
       <span id="copyStatus" class="muted" role="status"></span>
     </div>
     <div class="cards ings">${ovenIng}${ingCards}</div>
-    <p class="credit-line">Precios de <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Data by Umbral Market</a> · volcado ${timeUtc(data.updated)}</p>`;
+    <p class="credit-line">Precios: escaneo del juego / foto de Blizzard (${data.updated ? timeLocal(data.updated) : 'sin datos'}) · <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Umbral Market</a></p>`;
 }
 
 function auctionatorText(): string {
@@ -1009,11 +1013,6 @@ function loadSalesCheck(): void {
 const NOTE_TEXT: Record<CheckNote, [label: string, tip: string, warn: boolean]> = {
   early: ['pocas horas', `Menos de ${CHECK_MIN_HOURS} h de instantáneas: los números aún bailan.`, false],
   under: ['se queda corta', 'Tú solo vendiste más de lo que contamos para todo el mercado: la estimación pierde ventas reales.', true],
-  'above-umbral': [
-    'más que Umbral',
-    'Nuestra cifra (una subasta) supera la de Umbral/TSM, que suma toda la región: seguro que cuenta de más (cancelaciones o caducadas tomadas por ventas).',
-    true,
-  ],
   'strict-under': ['estricta corta', 'La cuenta estricta queda por debajo de tus propias ventas: descarta ventas reales.', true],
   'strict-ok': ['estricta cubre', 'La cuenta estricta no baja de tus ventas en estas horas.', false],
 };
@@ -1030,8 +1029,7 @@ function salesCheckSection(): string {
   if (!current) return `<section class="sales-check">${head}<p class="chart-empty">Calculando…</p></section>`;
   if (current.error) return `<section class="sales-check">${head}<p class="chart-empty err">${esc(current.error)}</p></section>`;
   if (!current.check) return '';
-  const prices = data.prices;
-  const c = withUmbral(current.check, (id) => prices[id]?.spd);
+  const c = current.check;
   if (!c.hours) {
     return `<section class="sales-check">${head}<p class="chart-empty">Todavía no hay instantáneas de esta subasta en los últimos 7 días.</p></section>`;
   }
@@ -1059,7 +1057,6 @@ function salesCheckSection(): string {
       <td class="num"><b>${perDay(d.ownerPerDay)}</b></td>
       <td class="num" tabindex="0" data-tip="${esc(esc(`${num(d.oursUnits)} uds en ${num(c.hours)} h · ${share}`))}">${perDay(d.oursPerDay)}</td>
       <td class="num" tabindex="0" data-tip="${esc(esc(strictTip))}">${perDay(d.strict?.perDay)}</td>
-      <td class="num">${perDay(d.umbral)}</td>
       <td class="num${d.hoursUnder ? ' neg' : ''}" tabindex="0" data-tip="${esc(esc(underTip))}">${under}</td>
       <td>${notes}</td>
     </tr>`;
@@ -1070,22 +1067,15 @@ function salesCheckSection(): string {
     c.uncovered ? `${num(c.uncovered)} uds en horas sin instantánea` : '',
     c.otherHouse ? `${num(c.otherHouse)} uds de otra subasta o sin comisión` : '',
   ].filter(Boolean);
-  const factor =
-    c.factor === null
-      ? ''
-      : ` Para igualar a Umbral habría que multiplicar la nuestra por <b>${num(c.factor, 3)}</b>; con ese factor cubriría tus ventas en ${num(
-          (c.factorConsistent ?? 0) * 100,
-          0
-        )} % de los platos.`;
   const table = c.items.length
     ? `<div class="table-wrap"><table class="grid stats-table">
-      <thead><tr><th>Plato</th><th class="num">Tus ventas/día</th><th class="num">Nuestra estimación</th><th class="num">Estricta</th><th class="num" title="Umbral/TSM: vendidos por día en toda la región">Umbral/TSM</th><th class="num" title="Horas en que vendiste tú más que nuestra estimación / horas con ventas tuyas">Horas cortas</th><th>Notas</th></tr></thead>
+      <thead><tr><th>Plato</th><th class="num">Tus ventas/día</th><th class="num">Nuestra estimación</th><th class="num">Estricta</th><th class="num" title="Horas en que vendiste tú más que nuestra estimación / horas con ventas tuyas">Horas cortas</th><th>Notas</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`
     : '<p class="chart-empty">No vendiste platos con hora de venta en las horas cubiertas.</p>';
   return `<section class="sales-check">${head}${table}
     <p class="muted small">Últimos 7 días, ${num(c.hours)} h con instantáneas de esta subasta (${esc(dateLocal(c.from))}–${esc(
       dateLocal(c.to)
-    )}). Tus ventas cuentan solo en esas horas y son un mínimo del mercado: si vendiste tú más que nuestra estimación, se queda corta. Umbral/TSM es de toda la región, así que una subasta no debería superarlo.${factor}${
+    )}). Tus ventas cuentan solo en esas horas y son un mínimo del mercado: si vendiste tú más que nuestra estimación, se queda corta. ${
       left.length ? ` No se cuentan: ${left.join(' · ')}.` : ''
     } La estimación propia sigue oculta en la tabla de recetas hasta que cuadre.</p></section>`;
 }
@@ -1222,7 +1212,7 @@ function renderMaterials(): void {
   const trends = data.trends;
 
   const rows = [...usedIn.keys()].map((id) => {
-    const ah = ahPrice(ctx.prices[id]);
+    const ah = ahPrice(ctx.prices[id], data?.trends?.items[String(id)]?.[5] ? usualPrice(id, data.trends.items) : null);
     const vendor = ctx.vendor[id];
     const isVendor = vendor !== undefined && vendor > 0 && (!ah || vendor <= ah.price);
     const current = ah && !ah.outlier ? ah.price : null;
@@ -1622,7 +1612,9 @@ function bind(): void {
         trends: data?.trends?.items,
       } });
       state.plan = Object.fromEntries(picks.crafts);
-      flash = `Plan: ${picks.crafts.size} platos · ${num(picks.totalCrafts)} recetas · inversión ${num(picks.investment / 10000, 2)} o · beneficio ~${num(picks.profit / 10000, 2)} o · ${num(picks.goldPerHour / 10000, 2)} o/h (limita: ${picks.limitedBy})`;
+      flash = rowsCache.length && rowsCache.every((r) => r.soldPerDay === null)
+        ? 'Ventas/día: sin datos fiables todavía; el planificador no puede calcular cantidades.'
+        : `Plan: ${picks.crafts.size} platos · ${num(picks.totalCrafts)} recetas · inversión ${num(picks.investment / 10000, 2)} o · beneficio ~${num(picks.profit / 10000, 2)} o · ${num(picks.goldPerHour / 10000, 2)} o/h (limita: ${picks.limitedBy})`;
       persist();
       renderAll();
     } else if (t.id === 'suggest') {
@@ -1631,7 +1623,9 @@ function bind(): void {
       const budget = state.budgetGold === null ? '' : ` (máx. ${num(state.budgetGold, 2)} oro)`;
       flash = picks.size
         ? `Sugeridas ${picks.size} recetas${budget}`
-        : `Nada que sugerir: ningún plato que sepas se vende ${num(state.minSoldPerDay)} o más al día y deja beneficio haciendo ${num(state.minCrafts)} recetas${budget}`;
+        : rowsCache.length && rowsCache.every((r) => r.soldPerDay === null)
+          ? 'Ventas/día: sin datos fiables todavía; no se pueden sugerir cantidades.'
+          : `Nada que sugerir: ningún plato que sepas deja beneficio haciendo ${num(state.minCrafts)} recetas${budget}`;
       persist();
       renderAll();
     } else if (t.id === 'showAll') {
@@ -1661,7 +1655,7 @@ function bind(): void {
     if ((e.target as HTMLElement).id !== 'scanClear') return;
     scan = null;
     saveScan(null);
-    flash = 'Escaneo quitado: solo precios de Umbral';
+    flash = 'Escaneo de Auctionator quitado';
     renderAll();
   });
   $('#source').addEventListener('change', (e) => {

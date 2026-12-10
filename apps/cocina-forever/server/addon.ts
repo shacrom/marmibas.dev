@@ -19,8 +19,6 @@ import {
   type Settings,
 } from '../src/core/calc.js';
 import { planner, PLANNER_OVERHEAD } from '../src/core/planner.js';
-import { appNameIndex } from '../src/core/libro.js';
-import { salesPaces } from '../src/core/limit.js';
 import { salesByHour } from '../src/core/sales-by-hour.js';
 import { buildPriceContext } from '../src/core/plan.js';
 import { pickRealm } from '../src/core/scan.js';
@@ -61,7 +59,7 @@ export interface AddonRecipe {
   precio?: number;
   venderDesde?: number;
   beneficio?: number;
-  vpd: number;
+  vpd?: number;
   ingred?: Verdict;
   ingredPct?: number;
   venta?: Verdict;
@@ -131,7 +129,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
   };
   const character = ownerCharacter(state);
 
-  // Prices: Umbral's dump with the owner's newer Auctionator scan merged in, as on the page.
+  // Prices: Umbral item metadata with the owner's newer Auctionator scan merged in, as on the page.
   const realms = state.scan?.realms ?? [];
   const { key } = pickRealm(realms.map((r) => r.key), payload.faction, s.scanRealm);
   const scanItems = realms.find((r) => r.key === key)?.items ?? null;
@@ -152,9 +150,6 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     knownList && knownList.length > 0
       ? new Map(knownList.map((k) => [k.product, { min: k.min, max: k.max }]))
       : new Map(DEFAULT_KNOWN_PRODUCTS.map((id) => [id, { min: 0, max: 0 }]));
-  const paces = state.libro
-    ? salesPaces(state.libro.libro, { character, now, appNames: appNameIndex(staticData.items) })
-    : undefined;
   const hourSales = state.libro
     ? salesByHour(state.libro.libro.ventas, 'Europe/Madrid', now * 1000)
     : undefined;
@@ -165,7 +160,6 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     ctx,
     settings,
     ownSales: payload.ownSales,
-    paces,
   });
 
   const trends = payload.trends?.items;
@@ -189,7 +183,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       hi: t ? t[4] : undefined,
       lect: t ? n : undefined,
       dias: t ? payload.trends?.days : undefined,
-      vpd: row ? round2(row.soldPerDay) : undefined,
+      vpd: row?.soldPerDay ?? undefined,
     });
   };
 
@@ -221,14 +215,14 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       precio: int(r.sell?.price),
       venderDesde: int(breakEvenPrice(r, settings.fee)),
       beneficio: r.complete ? int(r.profit) : undefined,
-      vpd: round2(r.soldPerDay),
+      vpd: r.soldPerDay ?? undefined,
       ingred: ingred ? (ingred.status as Verdict) : undefined,
       ingredPct: ingred ? pct(ingred.ratio) : undefined,
       venta: saleRatio === null ? undefined : saleRatio >= 1.1 ? 'caro' : saleRatio <= 0.9 ? 'barato' : 'normal',
       ventaPct: saleRatio === null ? undefined : pct(saleRatio),
       ensena: r.recipe.taughtBy.length ? [...r.recipe.taughtBy] : undefined,
       oroHora: r.profit === null ? undefined : int(r.profit * 3600 / (Math.max(0.001, settings.secondsPerCraft) * PLANNER_OVERHEAD)),
-      publicar: publish ? { precio: publish.precio, dia: publish.dia, ...(publish.esperar ? { esperar: true as const } : {}) } : undefined,
+      publicar: publish && publish.dia !== null ? { precio: publish.precio, dia: publish.dia, ...(publish.esperar ? { esperar: true as const } : {}) } : undefined,
       recetaCoste: int(recipePrice),
       recetaDias: recipeDays === undefined ? undefined : round2(recipeDays),
       mejorHora: (() => {

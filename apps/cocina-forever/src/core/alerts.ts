@@ -48,7 +48,7 @@ export function alerts(input: AlertsInput): Alert[] {
   const out: Alert[] = [];
   const name = (id: number) => input.nameOf?.(id) ?? `#${id}`;
   const candidates = input.rows.filter((row) => row.known && input.known.has(row.product) && row.complete && row.profit !== null && row.profit > 0 &&
-    row.sell !== null && !row.sell.outlier && row.soldPerDay >= input.minSoldPerDay);
+    row.sell !== null && !row.sell.outlier && row.soldPerDay !== null && row.soldPerDay >= input.minSoldPerDay);
   const reagentQty = new Map<number, number>();
   for (const row of candidates) {
     for (const [id, qty] of row.recipe.reagents) reagentQty.set(id, (reagentQty.get(id) ?? 0) + qty);
@@ -69,11 +69,11 @@ export function alerts(input: AlertsInput): Alert[] {
   for (const row of input.rows) {
     const trend = input.trends?.[String(row.product)];
     const verdict = priceVerdict(row.sell?.price ?? null, trend);
-    const extraPerDay = verdict.ref !== null && row.sell ? (row.sell.price - verdict.ref) * row.soldPerDay * MARKET_SHARE : 0;
-    if (row.known && input.known.has(row.product) && row.soldPerDay >= input.minSoldPerDay && trend && trend[5] >= SOLID_SAMPLES && verdict.status === 'caro' && verdict.ratio !== null && extraPerDay >= 10_000) {
+    const extraPerDay = verdict.ref !== null && row.sell && row.soldPerDay !== null ? (row.sell.price - verdict.ref) * row.soldPerDay * MARKET_SHARE : 0;
+    if (row.known && input.known.has(row.product) && row.soldPerDay !== null && row.soldPerDay >= input.minSoldPerDay && trend && trend[5] >= SOLID_SAMPLES && verdict.status === 'caro' && verdict.ratio !== null && extraPerDay >= 10_000) {
       out.push({ kind: 'caro', id: row.product, strength: extraPerDay, icon: '🟡', parts: [`${name(row.product)} `, { money: row.sell!.price }, ` (${percent(verdict.ratio)}): buen momento para vender`] });
     }
-    if (!row.known && row.recipe.taughtBy.length && row.complete && row.profit !== null && row.profit > 0 && row.sell && !row.sell.outlier && row.soldPerDay >= input.minSoldPerDay) {
+    if (!row.known && row.recipe.taughtBy.length && row.complete && row.profit !== null && row.profit > 0 && row.sell && !row.sell.outlier && row.soldPerDay !== null && row.soldPerDay >= input.minSoldPerDay) {
       const prices = row.recipe.taughtBy.flatMap((id) => {
         const price = itemPrice(id, input.ctx);
         return price?.where === 'ah' ? [price.price] : [];

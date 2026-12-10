@@ -28,7 +28,7 @@ export interface PriceVerdict {
 
 /**
  * Verdict for a current price against the history's median, once it has MIN_SAMPLES readings.
- * Umbral's average sale is not used: it is region-wide (TSM) and can be far from this house.
+ * Umbral prices are not used; the reference comes from this house's own history.
  */
 export function priceVerdict(current: number | null, trend: TrendPoint | undefined): PriceVerdict {
   const samples = trend?.[5] ?? 0;

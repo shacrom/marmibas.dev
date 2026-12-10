@@ -14,10 +14,10 @@ export function planner(rows: RecipeRow[], { budget, hours, rules, owned }: Plan
   const seconds = rules.settings?.secondsPerCraft ?? 3.1;
   const timePerCraft = Math.max(0, seconds * PLANNER_OVERHEAD / 3600);
   const timeLimit = Math.max(0, hours);
-  const candidates = rows.filter(r => r.known && r.complete && r.profit !== null && r.sell && !r.sell.outlier && r.soldPerDay >= (rules.minSoldPerDay ?? 0) && !dearIngredients(r, rules.ctx, rules.trends));
+  const candidates = rows.filter(r => r.known && r.complete && r.profit !== null && r.sell && !r.sell.outlier && r.soldPerDay !== null && r.soldPerDay >= (rules.minSoldPerDay ?? 0) && !dearIngredients(r, rules.ctx, rules.trends));
   const maxes = new Map<number, number>();
   for (const r of candidates) {
-    let max = Math.floor(Math.max(0, MAX_DAYS_OF_SALES * r.soldPerDay * MARKET_SHARE - (owned?.get(r.product) ?? 0)) / Math.max(0.01, r.dishes));
+    let max = Math.floor(Math.max(0, MAX_DAYS_OF_SALES * r.soldPerDay! * MARKET_SHARE - (owned?.get(r.product) ?? 0)) / Math.max(0.01, r.dishes));
     if (rules.settings?.maxPerDish != null) max = Math.min(max, rules.settings.maxPerDish);
     maxes.set(r.product, Math.max(0, max));
   }

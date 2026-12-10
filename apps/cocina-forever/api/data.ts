@@ -22,7 +22,7 @@ export async function GET(request: Request): Promise<Response> {
   } catch (err) {
     console.error('data', query, err instanceof Error ? err.message : err);
     return Response.json(
-      { error: 'No se pudieron leer los precios de Umbral Market. Prueba en unos minutos.' },
+      { error: 'No se pudieron leer los datos de recetas y ventas/día. Prueba en unos minutos.' },
       { status: 502, headers: { 'Cache-Control': 'no-store' } }
     );
   }

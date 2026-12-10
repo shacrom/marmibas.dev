@@ -1,7 +1,6 @@
 /**
  * Usual price of each ingredient over the last days, derived from the private price history
- * (server/history.ts): only summary numbers (median, quartiles, extremes) reach the page, never
- * the readings themselves, as Umbral's rules require.
+ * (server/history.ts): only summary numbers (median, quartiles, extremes) reach the page.
  */
 import type { PriceTrends, TrendPoint } from '../src/core/types.js';
 import { cacheGet, cacheSet } from './cache.js';
@@ -23,13 +22,13 @@ export function quantile(sorted: number[], q: number): number {
 }
 
 /**
- * Summarises the house's Umbral readings of the last `days` days for `ids`: one sample per
+ * Summarises our own scan and Blizzard readings for the last `days` days: one sample per
  * reading (its minimum buyout, when something was listed).
  */
 export function buildTrends(readings: Reading[], house: number, ids: Iterable<number>, now: number, days = TREND_DAYS): PriceTrends {
   const from = now - days * DAY;
   const own = readings
-    .filter((r) => r.source === 'umbral' && r.house === house && r.updated >= from && r.updated <= now)
+    .filter((r) => r.source === 'blizzard' && r.house === house && r.updated >= from && r.updated <= now)
     .sort((a, b) => a.updated - b.updated);
   const items: Record<string, TrendPoint> = {};
   for (const id of ids) {
@@ -37,9 +36,8 @@ export function buildTrends(readings: Reading[], house: number, ids: Iterable<nu
     const prices: number[] = [];
     let since = 0;
     for (const r of own) {
-      if (r.source !== 'umbral') continue;
       const p = r.items[key];
-      if (!p || p[0] <= 0 || p[1] <= 0) continue;
+      if (!p || p[0] <= 0 || (p[1] ?? 0) <= 0) continue;
       if (!since) since = r.updated;
       prices.push(p[0]);
     }
@@ -69,7 +67,7 @@ function trendDeps(): TrendDeps {
 
 /** Usual prices of `ids` in one house, or null (no storage, no history, any error). Unreadable days are skipped. */
 export async function trendsFor(house: number, ids: Iterable<number>, deps: TrendDeps = trendDeps()): Promise<PriceTrends | null> {
-  const key = `trends:v2:${house}`;
+  const key = `trends:v3:${house}`;
   try {
     let trends = deps.cache ? await cacheGet<PriceTrends>(key) : null;
     if (!trends) {

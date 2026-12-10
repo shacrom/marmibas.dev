@@ -11,7 +11,7 @@ export interface KnownEntry {
 
 export type StatsRange = '7' | '30' | 'all';
 
-const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'goldPerHour', 'total', 'cost', 'breakeven', 'price', 'publish', 'spd', 'make'] as const;
+const SORT_KEYS = ['name', 'known', 'oven', 'profit', 'goldPerHour', 'total', 'cost', 'breakeven', 'price', 'publish', 'ownSales', 'make'] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
 export interface UiState {
@@ -105,6 +105,10 @@ export function loadState(): UiState {
     if ('bags' in stored) {
       // Bag contents from the retired BagBrother.lua support: drop them from storage.
       delete stored.bags;
+      migrated = true;
+    }
+    if (stored.sort && String(stored.sort.key) === 'spd') {
+      stored.sort.key = 'ownSales';
       migrated = true;
     }
     if (!stored.filtersDefaultOn) {

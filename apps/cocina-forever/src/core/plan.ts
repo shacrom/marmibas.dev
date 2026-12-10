@@ -4,14 +4,15 @@
  */
 import { dishesPerCraft, OVEN_ITEM_ID, recipeCost, type PriceContext } from './calc.js';
 import { mergeScanPrices, type PriceSource, type ScanItem } from './scan.js';
-import type { ItemPrice, Recipe, StaticData } from './types.js';
+import type { ItemPrice, Recipe, StaticData, TrendPoint } from './types.js';
 import { estimateVendorPrices } from './vendor.js';
 
 export interface PriceContextInput {
   prices: Record<string, ItemPrice>;
-  /** Blizzard publish time of the Umbral dump in use (unix seconds). */
+  /** Blizzard snapshot time in use (unix seconds). */
   updated: number;
   recipes: Recipe[];
+  trends?: Record<string, TrendPoint>;
   scanItems: Record<string, ScanItem> | null;
   staticItems: StaticData['items'];
   vendorOverrides?: Record<string, number>;
@@ -20,7 +21,7 @@ export interface PriceContextInput {
 export function buildPriceContext(input: PriceContextInput): { ctx: PriceContext; sources: Record<string, PriceSource> } {
   const vendor = { ...estimateVendorPrices(input.staticItems), ...(input.vendorOverrides ?? {}) };
   const merged = mergeScanPrices(input.prices, input.scanItems, input.updated);
-  const ctx: PriceContext = { prices: merged.prices, vendor };
+  const ctx: PriceContext = { prices: merged.prices, vendor, trends: input.trends };
   // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.
   const craftCost: Record<string, number> = {};
   for (const r of input.recipes) {

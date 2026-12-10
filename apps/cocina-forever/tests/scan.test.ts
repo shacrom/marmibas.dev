@@ -115,50 +115,63 @@ describe('decodeCbor', () => {
   });
 });
 
-function umbral(minp: number, extra: Partial<ItemPrice> = {}): ItemPrice {
-  return { name: 'x', icon: 'i', minp, mkt: minp, qty: 100, spd: 50, avg: minp, ...extra };
+function market(minp: number, qty = 100): ItemPrice {
+  return { name: 'x', icon: 'i', minp, qty };
 }
 
 describe('mergeScanPrices', () => {
   const UMBRAL_TIME = 1796750000;
-  const prices = { '2680': umbral(200), '769': umbral(80), '2672': umbral(400) };
+  const prices = { '2680': market(200), '769': market(80), '2672': market(400) };
 
-  it('uses the scan price when the scan is newer, keeping Umbral quantity and sales', () => {
+  it('uses the scan price and quantity when the scan is newer', () => {
     const scan: Record<string, ScanItem> = { '2680': { price: 150, time: UMBRAL_TIME + 60, qty: 35 } };
     const merged = mergeScanPrices(prices, scan, UMBRAL_TIME);
-    expect(merged.prices['2680']).toEqual({ ...prices['2680'], minp: 150 });
+    expect(merged.prices['2680']).toEqual({ ...prices['2680'], minp: 150, qty: 35 });
     expect(merged.sources['2680']).toBe('scan');
   });
 
-  it('keeps Umbral when its dump is newer than the scan', () => {
+  it('keeps the snapshot when it is newer than the scan', () => {
     const scan: Record<string, ScanItem> = { '769': { price: 95, time: UMBRAL_TIME - 60 } };
     const merged = mergeScanPrices(prices, scan, UMBRAL_TIME);
     expect(merged.prices['769']).toBe(prices['769']);
-    expect(merged.sources['769']).toBe('umbral');
+    expect(merged.sources['769']).toBe('blizzard');
   });
 
-  it('keeps Umbral for items missing in the scan', () => {
+  it('uses Blizzard for items missing in the scan', () => {
     const merged = mergeScanPrices(prices, { '2680': { price: 150, time: UMBRAL_TIME + 60 } }, UMBRAL_TIME);
     expect(merged.prices['2672']).toBe(prices['2672']);
-    expect(merged.sources['2672']).toBe('umbral');
+    expect(merged.sources['2672']).toBe('blizzard');
   });
 
-  it('adds items Umbral does not list, with the quantity Auctionator saw', () => {
+  it('adds scan-only items with the quantity Auctionator saw', () => {
     const merged = mergeScanPrices(prices, { '4457': { price: 900, time: UMBRAL_TIME + 60, qty: 3 } }, UMBRAL_TIME);
-    expect(merged.prices['4457']).toMatchObject({ minp: 900, qty: 3, spd: 0, avg: 0 });
+    expect(merged.prices['4457']).toMatchObject({ minp: 900, qty: 3 });
     expect(merged.sources['4457']).toBe('scan');
   });
 
-  it('returns Umbral untouched without a scan', () => {
+  it('returns snapshot prices without a scan', () => {
     const merged = mergeScanPrices(prices, null, UMBRAL_TIME);
-    expect(merged.prices).toBe(prices);
-    expect(merged.sources).toEqual({ '2680': 'umbral', '769': 'umbral', '2672': 'umbral' });
+    expect(merged.prices).toEqual(prices);
+    expect(merged.sources).toEqual({ '2680': 'blizzard', '769': 'blizzard', '2672': 'blizzard' });
   });
 
-  it('still applies the outlier filter to scan prices', () => {
-    const few = { '2680': umbral(100, { qty: 10, spd: 1, avg: 100 }) };
-    const merged = mergeScanPrices(few, { '2680': { price: 200, time: UMBRAL_TIME + 60 } }, UMBRAL_TIME);
-    expect(ahPrice(merged.prices['2680'])).toEqual({ price: 100, outlier: true });
+  it('prefers the scan on an equal timestamp', () => {
+    const merged = mergeScanPrices(prices, { '2680': { price: 150, time: UMBRAL_TIME, qty: 12 } }, UMBRAL_TIME);
+    expect(merged.prices['2680']).toMatchObject({ minp: 150, qty: 12 });
+    expect(merged.sources['2680']).toBe('scan');
+  });
+
+  it('leaves items without either source unpriced', () => {
+    const merged = mergeScanPrices({}, null, UMBRAL_TIME);
+    expect(merged.prices).toEqual({});
+    expect(merged.sources).toEqual({});
+  });
+
+  it('keeps metadata for items without a usable price and does not assign a source', () => {
+    const merged = mergeScanPrices({ '999': { name: 'Unknown', icon: 'icon', minp: 0, qty: 0 } }, null, UMBRAL_TIME);
+    expect(merged.prices['999']).toEqual({ name: 'Unknown', icon: 'icon', minp: 0, qty: 0 });
+    expect(merged.sources).toEqual({});
+    expect(ahPrice(merged.prices['999'])).toBeNull();
   });
 });
 

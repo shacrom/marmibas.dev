@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Reading, UmbralReading } from '../server/history.js';
+import type { Reading } from '../server/history.js';
 import { memoryDoc } from '../server/store.js';
 import { emptyDay, type HistoryDay } from '../server/history.js';
 import { buildTrends, quantile, trendDays, trendsFor } from '../server/trends.js';
@@ -9,10 +9,8 @@ import type { TrendPoint } from '../src/core/types.js';
 const NOW = 1_796_820_000;
 const H = 3600;
 
-function umbral(house: number, updated: number, items: Record<string, [number, number]>): UmbralReading {
-  const out: UmbralReading['items'] = {};
-  for (const [id, [minp, qty]] of Object.entries(items)) out[id] = [minp, qty, 0, 0];
-  return { source: 'umbral', region: 'eu', set: 'A', faction: 'alliance', house, updated, at: updated, items: out };
+function blizzard(house: number, updated: number, items: Record<string, [number, number]>): Extract<Reading, { source: 'blizzard' }> {
+  return { source: 'blizzard', house, updated, at: updated, items };
 }
 
 describe('quantile', () => {
@@ -27,12 +25,12 @@ describe('quantile', () => {
 describe('buildTrends', () => {
   it('summarises the house minimum per reading over the window, ignoring other houses, empty listings and old readings', () => {
     const readings: Reading[] = [
-      umbral(110, NOW - 20 * 86400, { 1: [9999, 5] }), // too old
-      umbral(110, NOW - 3 * H, { 1: [100, 5], 2: [50, 0] }),
-      umbral(110, NOW - 2 * H, { 1: [200, 5], 2: [0, 3] }),
-      umbral(110, NOW - 1 * H, { 1: [300, 5] }),
-      umbral(999, NOW - 1 * H, { 1: [1, 5] }), // other house
-      { source: 'scan', realm: 'X Alliance', updated: NOW - H, at: NOW, items: { 1: [5, 1] } },
+      blizzard(110, NOW - 20 * 86400, { 1: [9999, 5] }), // too old
+      blizzard(110, NOW - 3 * H, { 1: [100, 5], 2: [50, 0] }),
+      blizzard(110, NOW - 2 * H, { 1: [200, 5], 2: [0, 3] }),
+      blizzard(110, NOW - 1 * H, { 1: [300, 5] }),
+      blizzard(999, NOW - 1 * H, { 1: [1, 5] }), // other house
+      { source: 'scan', realm: 'X Alliance', updated: NOW - H, at: NOW, items: { 3: [5, 1] } },
     ];
     const t = buildTrends(readings, 110, [1, 2, 3], NOW);
     expect(t.items['1']).toEqual([200, 150, 250, 100, 300, 3, NOW - 3 * H]);
@@ -54,7 +52,7 @@ describe('trendsFor', () => {
     const docs = new Map<string, ReturnType<typeof memoryDoc<HistoryDay>>>();
     const store = (day: string) => {
       if (day !== today) return { read: () => Promise.reject(new Error('missing')), write: () => Promise.reject(new Error('no')) };
-      const doc = docs.get(day) ?? memoryDoc<HistoryDay>(() => emptyDay(day), { version: 1, day, readings: [umbral(110, NOW - H, { 7: [40, 2] })] });
+      const doc = docs.get(day) ?? memoryDoc<HistoryDay>(() => emptyDay(day), { version: 1, day, readings: [blizzard(110, NOW - H, { 7: [40, 2] })] });
       docs.set(day, doc);
       return doc;
     };

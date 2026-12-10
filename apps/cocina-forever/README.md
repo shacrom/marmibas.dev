@@ -6,7 +6,12 @@ visual shopping list. Served at **https://wow.marmibas.dev** as its own Vercel p
 
 ## How prices stay fresh
 
-- Source: [Umbral Market](https://umbralmarket.com/forever) API (Blizzard Game Data API dumps).
+- Current minimum and available units come from the newest per-item reading: the owner's game scan
+  or our hourly Blizzard auction snapshot. Equal timestamps favor the game scan. Anonymous visitors
+  use Blizzard snapshots; the private owner page can overlay the synced scan.
+- [Umbral Market](https://umbralmarket.com/forever) continues to provide recipes, house ids and
+  item names/icons. Its sold-per-day (`spd`) is no longer parsed or included in the payload. No
+  market sales/day figure is currently available; sales-dependent advice is shown as unknown.
 - A Vercel cron calls `/api/refresh` every 15 minutes. It polls `GET /houses?region=eu`
   (small) and downloads `GET /items?region=eu&set=…&faction=…` only when the house's
   `updated` (Blizzard publish time) changed: at most once per house per publish (~hourly).
@@ -14,8 +19,8 @@ visual shopping list. Served at **https://wow.marmibas.dev** as its own Vercel p
 - Sets are resolved by `ruleset` (`pvp`, `normal`, `rp`, `rppvp`), never by letter.
 - `/api/data` serves the page from the server cache (instance memory + Vercel Runtime
   Cache). Other houses chosen in the UI are fetched on first use with the same rule.
-- The page polls `/api/data` every 5 minutes and always shows the dump time and source,
-  with the "Data by Umbral Market" link and item links to Umbral.
+- The page polls `/api/data` every 5 minutes and shows the Blizzard snapshot time, per-item game
+  scan times where applicable, and the Umbral item-data credit.
 - Only cooking items are kept; the page shows computed results, never a raw price dump.
 
 ## Static data (`src/data/static-data.ts`)
@@ -42,15 +47,14 @@ updates by itself. The server keeps only the cooking item ids; the page stores t
 - Realm: Auctionator keys its prices by `"<Realm> <Alliance|Horde>"`. The key of the chosen
   house's faction is used; when several match (or for the neutral Blackwater house, which
   Auctionator does not tell apart) a small selector appears and the choice is remembered.
-- Per item, the scan's latest minimum buyout replaces Umbral's `minp` only when the scan is
-  newer than the Umbral dump in use (`updated`). Quantity listed, sales per day and TSM average
-  stay Umbral's, so the outlier filter applies unchanged. Items Umbral lacks get the quantity
-  Auctionator saw that day.
+- Per item, the newest scan or Blizzard snapshot provides both the minimum buyout and listed
+  quantity. A tie favors the scan. No sales/day estimate is included; outlier detection uses the
+  median of our own Blizzard price history when enough readings exist.
 - Scan time: the file's `lastModified` (the `/reload`). Per item: the fork's `s` timestamp if
   present; else the file time when the item's latest history day is the file's day; else the
   end of that older day.
-- The price line shows `Tu escaneo HH:MM` and a **✕** (Quitar escaneo); prices in the table
-  and shopping list carry a small `escaneo` / `Umbral` marker while a scan is loaded.
+- The price line shows `Tu escaneo HH:MM` and a **✕** (Quitar escaneo); the table and shopping list label current auction prices `Escaneo` or `Blizzard` and show
+  the reading time.
 
 ### File format
 
@@ -124,8 +128,7 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 
 ## Header and controls
 
-- One price line: dump time (UTC), house and the **Data by Umbral Market** link; the read/cache
-  times and the house id are in its tooltip.
+- One price line: Blizzard snapshot time, house and Umbral item-data credit; its read/cache times and house id are in the tooltip. Scan prices show their item reading times.
 - Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
   the two filters (with **Ver todo**, shown while a filter is on, to turn both off; the sort is kept),
   **✨ Sugerir** and **Vaciar**.
@@ -133,30 +136,13 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
   seconds per recipe, optional gold budget) is collapsed; its open state is kept in `localStorage`
   (`cocina-forever:settings-open`).
 
-## Suggested amounts (`src/core/limit.ts`)
+## Sales-dependent advice
 
-- Market limit: dishes per batch = sales per day (our own estimate once it covers 24 h, else
-  Umbral/TSM regional) × Cuota % × 1 listing day
-  (Forever auctions last at most 24 h). Cuota is the safety margin over regional data.
-- Real limit, once the Libro de Subasta has at least 3 sales of the dish for the chosen character
-  (all characters while it is the default "Mi personaje") in the last 14 days: your units sold per
-  day (sale time `tventa`, else `t`) × 1.2 × sell-through (sold / (sold + caducadas + canceladas)).
-- Crafts = floor(dishes / dishes per recipe), then the optional **Máx. recetas/plato** and one oven
-  for oven dishes. The Hacer cell's tooltip says which limit applied.
-- ✨ Sugerir favours few dishes in big batches: it keeps only dishes whose suggested crafts reach
-  **Tanda mínima** (default 20, browser setting) and picks the top 3 by batch profit (profit ×
-  crafts, ties to more crafts). The market limit still caps each batch; when no dish reaches the
-  minimum it says «Ningún plato llega a la tanda mínima; bájala o sube la cuota de mercado».
-- **Oro máx.** (optional): in that order each dish gets its full batch, or what the gold left pays
-  for; a dish the gold left cannot pay for at least Tanda mínima crafts is skipped, never added as a
-  small batch.
-- Stored states from before this change with the old fixed default of 200 are migrated to no cap.
-- File status is one small muted line; details are in its tooltip.
-- Shopping ticks: the first column of the recipe table is a checkbox. Only ticked recipes count for
-  the **Lista de la compra**, its totals and **📋 Copiar para Auctionator**; unticked rows keep their
-  Hacer number but add nothing. Rows start unticked; the header checkbox ticks every recipe with
-  Hacer > 0 or clears every mark. ✨ Sugerir and the automatic plan never change ticks. Ticks are
-  saved per character in the browser state (`ticks` in `cocina-forever:v1`).
+Market sales/day is unknown because Umbral's regional `spd` is no longer used. Until a reliable
+replacement is ready, the recipe table shows «Ventas/día: sin datos fiables todavía» for sales,
+stock-days, publishing quantity, and suggested batches. Sales-based alerts and planner ceilings are
+also disabled. The owner's separate Libro de Subasta sales remain available in Estadísticas and the
+owner-only sales contrast; they are not treated as market sales or used to decide how many to list.
 
 ## Server sync (owner only)
 
@@ -186,13 +172,11 @@ on the page to use them. Without logging in the page works exactly as before (lo
   auctions 60 s), so a hung upstream fails fast and is logged (or the cached copy is served) and
   the next cron retries, instead of holding `/api/refresh` until the 300 s function limit.
 - Price history (`server/history.ts`): one private Blob document per UTC day
-  (`history/YYYY-MM-DD.json`, `{ version: 1, day, readings: [...] }`). `/api/refresh` appends one
-  `umbral` reading per warm house when a new dump appears (`house`, `updated`, and per cooking item
-  `[minBuyout, quantity, soldPerDay, avgSale]`); `/api/sync` appends one `scan` reading per
-  Auctionator realm when a newer scan arrives (`[price, quantity|null]`). Appends use ETag
-  compare-and-swap; the same house + `updated` or realm + scan time is skipped. No extra Umbral
-  requests, and a history failure is only logged. Umbral forbids republishing raw data, so no
-  endpoint returns raw history; future endpoints may only return derived values.
+  (`history/YYYY-MM-DD.json`, `{ version: 1, day, readings: [...] }`). A new Blizzard snapshot
+  records each item's minimum and total units; `/api/sync` records the owner's Auctionator scan
+  readings. Trends use the matching house's Blizzard history, summarized as median, quartiles and
+  extremes; Umbral price fields are never recorded. Appends use ETag compare-and-swap and skip
+  duplicate house snapshots or realm scans. A history failure is only logged.
 - Login (`server/auth.ts`): one user, `COCINA_USER` + `COCINA_PASSWORD_HASH` (scrypt), compared in
   constant time; signed `cf_session` cookie (httpOnly, Secure, SameSite=Lax, 30 days) keyed with
   `COCINA_SESSION_SECRET` and the password hash, so changing the password logs everyone out.
@@ -208,7 +192,7 @@ on the page to use them. Without logging in the page works exactly as before (lo
   session. Umbral data is never part of these responses.
 - `GET /api/me/sales?house=&faction=` (session) contrasts our snapshot-diff sales estimate with the
   owner's real sales from the Libro (`src/core/salescheck.ts`): per-dish rates and hour counts
-  only, shown in 📊 Estadísticas → «Ventas/día: contraste» next to Umbral/TSM's sold per day.
+  only, shown in 📊 Estadísticas → «Ventas/día: contraste». The comparison is against the owner's real sales only.
 - Page (`src/ui/account.ts`): **🔑 Entrar**; once logged in it polls `/api/me/data` every 30 s and on
   focus, shows `Sincronizado: recetas HH:MM · escaneo HH:MM · libro HH:MM`, and when the PC brings
   new data it rebuilds the plan with ✨ Sugerir's logic (`Plan actualizado HH:MM (datos de tu PC
@@ -218,44 +202,21 @@ on the page to use them. Without logging in the page works exactly as before (lo
 
 ## Own sales estimate (`src/core/sales.ts`, `server/sales.ts`, `server/blizzard.ts`)
 
-Umbral's sold per day (TSM, regional) undercounts busy dishes, so the server also infers sales from
-Blizzard's hourly auction snapshots, the same method Forever Goldcraft describes ("a stack that
-shrank or a cheap listing that vanished was bought"). Only the method is shared; no Goldcraft data
-or endpoints are used.
+The server continues collecting a private sales estimate from consecutive Blizzard auction snapshots.
+`SALES_ESTIMATE_PUBLIC` in `server/sales.ts` remains `false`, so this estimate is not sent to the
+page. It is not used to replace Umbral's former figure or to drive sales-dependent advice. Owner
+sales from the Libro de Subasta remain visible in Estadísticas and in the sales contrast against
+our snapshot-diff estimate.
 
 - Source: Blizzard Game Data API, OAuth client credentials (`BLIZZARD_CLIENT_ID`,
   `BLIZZARD_CLIENT_SECRET`), host `eu.api.blizzard.com`, namespace `dynamic-forever-eu`,
-  `/data/wow/ruleset/{ruleset}/auctions/{house}` and `…/{house}/commodities` (ruleset ids
-  pvp 1, normal 2, rp 3, rppvp 15). The house ids are Umbral's (EU PvP Alliance and its Blackwater
-  house). Without the credentials nothing runs, nothing is read and the page shows Umbral's value.
-- `/api/refresh` downloads a house at most once per hour and only when a conditional request
-  (`If-Modified-Since`) says Blizzard published a new snapshot. Only cooking items are kept.
-- Diff of consecutive snapshots: a cheap auction (unit price at most 1.25 × the item's floor, the
-  price reached by its cheapest 10 % of listed units in the older snapshot) that vanished with
-  MEDIUM, LONG or VERY_LONG time left was sold (its quantity); one that vanished while SHORT
-  probably expired and a dear one was probably cancelled to undercut and relist, so both count as
-  gone unsold; a vanished listing with an identical new twin (same item, quantity and unit price under
-  a new id) was relisted, not bought; a stack whose quantity went down sold the difference; new auctions add nothing; a
-  repeated snapshot is ignored and snapshots more than 2 h 15 min apart are not diffed (they only
-  become the new baseline). Relisting is common: counting every vanished listing (v1) gave about
-  40 % of all listed Longjaw Mud Snapper per hour, hence the cheap rule. A cancelled cheap listing
-  still looks like a sale: accepted noise. `/api/refresh` reports per house the interval seconds
-  and unit totals (sold vanished by time left, sold from stacks, expired, dear, relisted, appeared,
-  units listed before and listings that kept their id).
-- Private Blob documents: `sales/v3/state/{house}.json` (last snapshot: auction id, item,
-  quantity, unit price, time left), `sales/v3/days/YYYY-MM-DD.json` (per house, item and UTC hour:
-  units sold, copper traded, sale events, units gone unsold, plus the seconds of snapshot interval
-  each hour covers) and `sales/v3/summary.json` (sold per day over 7 days and 24 h, gold and events
-  per day, hour-of-day and day-of-week profiles for later charts). Rates divide by covered time, so
-  a missed hour never reads as "no sales". The v1/v2 documents overcounted relists and are no longer read.
-- **Calibration hold**: `SALES_ESTIMATE_PUBLIC` (`server/sales.ts`) is `false`. On the live houses
-  the diff reads 15-25x Umbral (house 110: ~98k cheap units vanish per hour of ~530k listed, ids
-  mostly stable, identical relists only ~3k), so the page keeps Umbral's value until the method is
-  calibrated. Collection and the private summary keep running.
-- When enabled, `/api/data` adds only the derived `ownSales` (`{ house, hours, at, items: { id: [7 d, 24 h] } }`).
-  The page uses it once it covers 24 h: **Ventas/día** shows our 7-day value with a small ◆ and the
-  tooltip "Estimación propia (fotos horarias de Blizzard)", and the market limit per dish uses it;
-  your Libro de Subasta pace still wins. A summary older than 6 h is ignored.
+  `/data/wow/ruleset/{ruleset}/auctions/{house}` and `…/{house}/commodities`.
+- `/api/refresh` downloads a house at most once per hour when Blizzard publishes a new snapshot.
+  Only cooking items are kept.
+- Consecutive snapshots classify disappeared and reduced stacks, ignore likely relists, and record
+  interval coverage. The private Blob summaries keep rates per covered time, so a missed hour is
+  never read as zero sales.
+- Collection and the private summary keep running while the public switch is off.
 
 ## Environment
 

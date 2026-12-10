@@ -145,11 +145,6 @@ export function trimItems(raw: Record<string, unknown>, ids: Set<number>): Recor
     bkey: col('bkey'),
     name: col('name'),
     icon: col('icon'),
-    minp: col('minp'),
-    mkt: col('mkt'),
-    qty: col('qty'),
-    spd: col('sold_per_day'),
-    avg: col('avg_sale'),
   };
   const out: Record<string, ItemPrice> = {};
   for (const row of (raw.rows as unknown[][]) ?? []) {
@@ -158,11 +153,8 @@ export function trimItems(raw: Record<string, unknown>, ids: Set<number>): Recor
     out[id] = {
       name: String(row[c.name] ?? ''),
       icon: String(row[c.icon] ?? ''),
-      minp: Number(row[c.minp] ?? 0),
-      mkt: Number(row[c.mkt] ?? 0),
-      qty: Number(row[c.qty] ?? 0),
-      spd: Number(row[c.spd] ?? 0),
-      avg: Number(row[c.avg] ?? 0),
+      minp: 0,
+      qty: 0,
     };
   }
   return out;
@@ -229,7 +221,7 @@ export async function buildPayload(q: DataQuery, fetcher: Fetcher = fetch): Prom
     source: {
       name: 'Umbral Market',
       home: houses.home,
-      credit: houses.credit,
+      credit: 'Data by Umbral Market',
       itemUrl: snapshot.itemUrl,
     },
     region: q.region,
@@ -243,7 +235,7 @@ export async function buildPayload(q: DataQuery, fetcher: Fetcher = fetch): Prom
     scanned: snapshot.scanned,
     fetchedAt: snapshot.fetchedAt,
     recipes,
-    prices: snapshot.prices,
+    prices: Object.fromEntries(Object.entries(snapshot.prices).map(([id, p]) => [id, { name: p.name, icon: p.icon, minp: p.minp, qty: p.qty }])),
     extraNames: {},
   };
 }

@@ -1,4 +1,5 @@
 import type { TrendPoint } from '../src/core/types.js';
+import { MIN_SAMPLES } from '../src/core/trends.js';
 import { describe, expect, it } from 'vitest';
 import {
   ahPrice,
@@ -25,6 +26,7 @@ import {
   fillPlan,
   costPerDish,
   breakEvenPrice,
+  usualPrice,
   unitPrice,
   type PriceContext,
 } from '../src/core/calc.js';
@@ -32,16 +34,12 @@ import {
 /** The fixtures below were written for the 40 % talent; the default is now 50 %. */
 const SETTINGS = { ...DEFAULT_SETTINGS, talent: 40 };
 import type { ItemPrice, Recipe } from '../src/core/types.js';
-import { limitText } from '../src/core/limit.js';
 
-const price = (minp: number, qty = 1000, spd = 100, avg = minp): ItemPrice => ({
+const price = (minp: number, qty = 1000): ItemPrice => ({
   name: '',
   icon: '',
   minp,
-  mkt: minp,
   qty,
-  spd,
-  avg,
 });
 
 const recipe = (product: number, reagents: [number, number][], qty = 1): Recipe => ({
@@ -80,6 +78,7 @@ describe('basic formulas', () => {
   it('stock days and colours', () => {
     expect(stockDays(50, 100)).toBe(0.5);
     expect(stockDays(10, 0)).toBe(Infinity);
+    expect(stockDays(10, null)).toBeNull();
     expect(stockLevel(0.5)).toBe('green');
     expect(stockLevel(2)).toBe('yellow');
     expect(stockLevel(3.5)).toBe('red');
@@ -99,16 +98,23 @@ describe('basic formulas', () => {
 });
 
 describe('outlier filter', () => {
-  it('flags few units, almost no sales and a spiked price (Spinefin Halibut 88s, 28 listed)', () => {
-    const halibut = price(8884, 28, 2.89, 6175);
-    expect(isOutlier(halibut)).toBe(true);
-    expect(ahPrice(halibut)).toEqual({ price: 6175, outlier: true });
+  it('flags few units and a spiked price without relying on sales/day', () => {
+    const halibut = price(8884, 28);
+    expect(isOutlier(halibut, 6175)).toBe(true);
+    expect(ahPrice(halibut, 6175)).toEqual({ price: 6175, outlier: true });
   });
 
-  it('keeps liquid items and normal prices', () => {
-    expect(isOutlier(price(397, 3885, 556, 317))).toBe(false);
-    expect(isOutlier(price(8884, 28, 50, 6175))).toBe(false);
-    expect(isOutlier(price(6200, 28, 2, 6175))).toBe(false);
+  it('uses the usual trend price and its sample threshold', () => {
+    expect(isOutlier(price(397, 3885), 317)).toBe(false);
+    expect(isOutlier(price(8884, 100), 6175)).toBe(false);
+    expect(isOutlier(price(6200, 28), 6175)).toBe(false);
+    expect(isOutlier(price(8884, 28), null)).toBe(false);
+  });
+
+  it('uses the trend median for an outlier when enough own readings exist', () => {
+    const trends: Record<string, TrendPoint> = { '1': [6175, 6000, 6200, 5800, 6400, MIN_SAMPLES, 100] };
+    const usual = usualPrice(1, trends);
+    expect(ahPrice(price(8884, 28), usual)).toEqual({ price: 6175, outlier: true });
   });
 });
 
@@ -142,17 +148,21 @@ describe('rows, suggest and shopping list', () => {
   const ctx: PriceContext = {
     prices: {
       1: price(100),
-      100: price(1000, 100, 1000),
-      200: price(3000, 10, 300),
-      300: price(50, 10, 1000),
-      400: price(5000, 10000, 100),
-      500: price(5000, 10, 1000),
+      100: price(1000, 100),
+      200: price(3000, 10),
+      300: price(50, 10),
+      400: price(5000, 10000),
+      500: price(5000, 10),
       [OVEN_ITEM_ID]: price(3000),
     },
     vendor: {},
   };
   const known = new Map([100, 200, 300, 400, 500].map((id) => [id, { min: 0, max: 0 }]));
-  const rows = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS });
+  const rows = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS });  const marketRows = rows.map((r) => ({
+    ...r,
+    soldPerDay: ({ 100: 1000, 200: 300, 300: 1000, 400: 100, 500: 1000 } as Record<number, number>)[r.product]!,
+    suggested: ({ 100: 71, 200: 21, 300: 71, 400: 7, 500: 71 } as Record<number, number>)[r.product]!,
+  }));
 
   it('builds rows with oven cost only on oven recipes', () => {
     const r100 = rows.find((r) => r.product === 100);
@@ -163,117 +173,97 @@ describe('rows, suggest and shopping list', () => {
     expect(r200?.profit).toBeCloseTo(1.4 * 3000 * 0.95 - 200 - 30);
   });
 
-  it('suggests profitable, complete, low-stock recipes ranked by profit × crafts', () => {
+  it('suggests nothing when market sales are unknown', () => {
     const picks = suggest(rows);
-    expect([...picks.keys()]).toEqual([100, 200]);
-    expect(picks.get(100)).toBe(71);
-    expect(picks.get(200)).toBe(21);
+    expect([...picks.keys()]).toEqual([]);
+    for (const row of rows) expect(row).toMatchObject({ soldPerDay: null, stockDays: null, suggested: null, limit: null });
   });
 
-  it('uses your real sales pace when the Libro de Subasta has one', () => {
-    const paces = new Map([[100, { sales: 5, units: 70, perDay: 10, returned: 0, sellThrough: 1 }]]);
-    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, paces });
-    const r100 = real.find((r) => r.product === 100);
-    expect(r100?.limit.source).toBe('real');
-    expect(r100?.suggested).toBe(Math.floor((10 * 1.2) / 1.4));
-    expect(real.find((r) => r.product === 200)?.limit.source).toBe('market');
-  });
-
-  it('feeds our own sold-per-day to the market limit after 24 h of coverage; your Libro pace still wins', () => {
+  it('shows our own estimate but does not use it as market sales', () => {
     const own = { house: 110, hours: 30, at: 0, items: { '100': [20, 25] as [number, number] } };
     const est = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, ownSales: own });
     const r100 = est.find((r) => r.product === 100);
-    expect(r100).toMatchObject({ soldPerDay: 20, soldSource: 'own' });
-    expect(r100?.limit).toMatchObject({ source: 'market', perDay: 20, own: true });
-    expect(limitText(r100!.limit)).toContain('estimación propia');
-    // Tracked but no sales seen: 0, not Umbral's number.
-    expect(est.find((r) => r.product === 200)).toMatchObject({ soldPerDay: 0, soldSource: 'own' });
-    const young = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, ownSales: { ...own, hours: 23 } });
-    expect(young.find((r) => r.product === 100)).toMatchObject({ soldPerDay: 1000, soldSource: 'umbral' });
-    expect(rows.find((r) => r.product === 100)?.soldSource).toBe('umbral');
-    const paces = new Map([[100, { sales: 5, units: 70, perDay: 10, returned: 0, sellThrough: 1 }]]);
-    const real = buildRows({ recipes, known, ovenRecipes: new Set([200]), ctx, settings: SETTINGS, paces, ownSales: own });
-    expect(real.find((r) => r.product === 100)?.limit.source).toBe('real');
+    expect(r100).toMatchObject({ ownSoldPerDay: 20, soldPerDay: null, stockDays: null, suggested: null, limit: null });
+    expect(est.find((r) => r.product === 200)?.ownSoldPerDay).toBeNull();
   });
-
   it('gives each dish its full batch within the gold budget and skips dishes it cannot pay a minimum batch for', () => {
     // 100 costs 100 per craft (71 suggested), 200 costs 200 + 30 oven per craft (21 suggested).
-    expect([...suggest(rows, 3, 12000)]).toEqual([[100, 71], [200, 21]]);
+    expect([...suggest(marketRows, 3, 12000)]).toEqual([[100, 71], [200, 21]]);
     // 900 left after 100's batch pays only 3 crafts of 200: skipped, not added as a small batch.
-    expect([...suggest(rows, 3, 8000)]).toEqual([[100, 71]]);
+    expect([...suggest(marketRows, 3, 8000)]).toEqual([[100, 71]]);
     // 5000 pays 50 crafts of 100 (still at least the minimum batch); 200 gets nothing.
-    expect([...suggest(rows, 3, 5000)]).toEqual([[100, 50]]);
+    expect([...suggest(marketRows, 3, 5000)]).toEqual([[100, 50]]);
     // 1500 pays 15 crafts of 100 (below 20): skipped; 200 then gets 6 (below 20): skipped too.
-    expect([...suggest(rows, 3, 1500)]).toEqual([]);
+    expect([...suggest(marketRows, 3, 1500)]).toEqual([]);
     // With a smaller minimum batch the same 15 crafts are enough.
-    expect([...suggest(rows, 3, 1500, 5)]).toEqual([[100, 15]]);
+    expect([...suggest(marketRows, 3, 1500, 5)]).toEqual([[100, 15]]);
     // A skipped dish does not stop the next, cheaper one from getting its batch.
-    const base = rows.find((r) => r.product === 100)!;
+    const base = marketRows.find((r) => r.product === 100)!;
     const dear = { ...base, product: 2001, cost: 1000, profit: 5000, suggested: 40 };
     const cheap = { ...base, product: 2002, cost: 10, profit: 100, suggested: 30 };
     expect([...suggest([dear, cheap], 3, 10000)]).toEqual([[2002, 30]]);
-    expect([...suggest(rows, 3, null)]).toEqual([[100, 71], [200, 21]]);
+    expect([...suggest(marketRows, 3, null)]).toEqual([[100, 71], [200, 21]]);
   });
 
   it('con mínimo de ventas al día y de recetas: sube la tanda hasta las recetas mínimas y descarta lo que vende poco', () => {
     const rules = { minCrafts: 100, minSoldPerDay: 200, settings: SETTINGS };
     // 100 (1000/día) y 200 (300/día, horno) suben a 100 recetas (≈140 platos); 200 gana más por receta.
-    expect([...suggest(rows, 3, null, 1, rules)]).toEqual([[200, 100], [100, 100]]);
+    expect([...suggest(marketRows, 3, null, 1, rules)]).toEqual([[200, 100], [100, 100]]);
     // 200 se vende 300 al día: fuera con un mínimo de 500.
-    expect([...suggest(rows, 3, null, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([[100, 100]]);
+    expect([...suggest(marketRows, 3, null, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([[100, 100]]);
     // Un horno da 100 recetas por hora: 150 recetas no caben en una hora.
-    expect([...suggest(rows, 3, null, 1, { ...rules, minCrafts: 150 })]).toEqual([[100, 150]]);
+    expect([...suggest(marketRows, 3, null, 1, { ...rules, minCrafts: 150 })]).toEqual([[100, 150]]);
     // Un máximo manual por debajo de lo necesario la deja fuera.
-    expect([...suggest(rows, 3, null, 1, { ...rules, settings: { ...SETTINGS, maxPerDish: 50 } })]).toEqual([]);
+    expect([...suggest(marketRows, 3, null, 1, { ...rules, settings: { ...SETTINGS, maxPerDish: 50 } })]).toEqual([]);
     // Con dinero solo para 99 recetas no llega al mínimo: no se sugiere a medias.
-    expect([...suggest(rows, 3, 9900, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([]);
+    expect([...suggest(marketRows, 3, 9900, 1, { ...rules, minSoldPerDay: 500 })]).toEqual([]);
   });
 
   it('si comprar los ingredientes de 100 platos sube tanto el coste que ya no renta, no lo sugiere', () => {
     // El ingrediente 1 (100 c) solo tiene 10 unidades baratas; el resto a 2000 c.
     const deep: PriceContext = { ...ctx, depth: { at: 0, items: { '1': [[100, 10], [2000, 1000]] } } };
     const rules = { minCrafts: 100, minSoldPerDay: 200, ctx: deep, fee: 0.05, settings: SETTINGS };
-    const picks = suggest(rows, 3, null, 1, rules);
+    const picks = suggest(marketRows, 3, null, 1, rules);
     expect(picks.has(100)).toBe(false);
   });
 
   it('«Rentables a N»: todos los platos que siguen dejando beneficio a N recetas, sin límite de platos', () => {
     // 100, 200 y 400 rentan (los días de existencias ya no cuentan); 300 pierde; 500 no tiene coste completo.
-    expect([...worthAt(rows, 200, { minSoldPerDay: 0 })].sort()).toEqual([[100, 200], [200, 200], [400, 200]]);
+    expect([...worthAt(marketRows, 200, { minSoldPerDay: 0 })].sort()).toEqual([[100, 200], [200, 200], [400, 200]]);
     // 200 se vende 300 al día: fuera con un mínimo de 500.
-    expect([...worthAt(rows, 400, { minSoldPerDay: 500 })]).toEqual([[100, 400]]);
+    expect([...worthAt(marketRows, 400, { minSoldPerDay: 500 })]).toEqual([[100, 400]]);
     // Con pocas unidades baratas del ingrediente, a 800 recetas el precio medio se come el beneficio.
     const deep: PriceContext = { ...ctx, depth: { at: 0, items: { '1': [[100, 300], [3000, 5000]] } } };
     const rules = { minSoldPerDay: 0, ctx: deep, fee: 0.05 };
-    expect(worthAt(rows, 200, rules).has(100)).toBe(true);
-    expect(worthAt(rows, 800, rules).has(100)).toBe(false);
+    expect(worthAt(marketRows, 200, rules).has(100)).toBe(true);
+    expect(worthAt(marketRows, 800, rules).has(100)).toBe(false);
   });
 
   it('con historial de precios: descarta ingredientes caros y valora el plato a su precio habitual', () => {
     const t = (med: number): TrendPoint => [med, med, med, med, med, 48, 0];
     const rules = { minSoldPerDay: 0, ctx, fee: 0.05 };
     // El ingrediente 1 está a 100 y lo habitual es 80 (+25 %): ningún plato se recomienda.
-    expect(worthAt(rows, 200, { ...rules, trends: { '1': t(80) } }).size).toBe(0);
+    expect(worthAt(marketRows, 200, { ...rules, trends: { '1': t(80) } }).size).toBe(0);
     // Ingrediente normal, pero el plato 100 suele venderse a 60 y no a 1000: a 60 pierde.
-    const picks = worthAt(rows, 200, { ...rules, trends: { '1': t(100), '100': t(60) } });
+    const picks = worthAt(marketRows, 200, { ...rules, trends: { '1': t(100), '100': t(60) } });
     expect(picks.has(100)).toBe(false);
     expect(picks.has(200)).toBe(true);
     // Si lo habitual está por encima del precio de hoy, se usa el de hoy.
-    expect(worthAt(rows, 200, { ...rules, trends: { '1': t(100), '100': t(5000) } }).has(100)).toBe(true);
+    expect(worthAt(marketRows, 200, { ...rules, trends: { '1': t(100), '100': t(5000) } }).has(100)).toBe(true);
   });
 
   it('leaves out dishes whose suggested crafts are below the minimum batch', () => {
-    expect([...suggest(rows, 3, null, 21)]).toEqual([[100, 71], [200, 21]]);
-    expect([...suggest(rows, 3, null, 22)]).toEqual([[100, 71]]);
-    expect([...suggest(rows, 3, null, 72)]).toEqual([]);
-    expect(belowMinBatch(rows, 72)).toBe(true);
-    expect(belowMinBatch(rows, 20)).toBe(false);
+    expect([...suggest(marketRows, 3, null, 21)]).toEqual([[100, 71], [200, 21]]);
+    expect([...suggest(marketRows, 3, null, 22)]).toEqual([[100, 71]]);
+    expect([...suggest(marketRows, 3, null, 72)]).toEqual([]);
+    expect(belowMinBatch(marketRows, 72)).toBe(true);
+    expect(belowMinBatch(marketRows, 20)).toBe(false);
     // Nothing worth cooking at all is not a minimum-batch problem.
-    expect(belowMinBatch(rows.filter((r) => r.product === 300), 72)).toBe(false);
+    expect(belowMinBatch(marketRows.filter((r) => r.product === 300), 72)).toBe(false);
   });
 
   it('suggests 3 dishes by default, ranked by batch profit with ties going to more crafts', () => {
-    const base = rows.find((r) => r.product === 100)!;
+    const base = marketRows.find((r) => r.product === 100)!;
     const many = [1, 2, 3, 4, 5].map((i) => ({ ...base, product: 1000 + i, profit: 10 * i, suggested: 50 }));
     // Same batch profit (1000): 1007 makes more crafts, so it ranks first.
     const tie = [

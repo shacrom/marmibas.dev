@@ -1,14 +1,12 @@
 /**
  * «Ventas/día: contraste»: our snapshot-diff sales estimate (src/core/sales.ts) checked against
- * the owner's real sales from the Libro de Subasta, and against Umbral/TSM.
+ * the owner's real sales from the Libro de Subasta.
  *
  * Why the owner's sales are the yardstick: every unit the owner sold in an interval was also sold
  * by the market in that interval, so they are a strict LOWER BOUND of the market's sales of that
  * item there. Where our estimate for an interval is below what the owner alone sold, the diff
  * missed real sales (for example a sale it classed as a dear cancel). The reverse is not proof
  * of anything: the owner is one seller among many, so being far above the owner is expected.
- * The upper side comes from Umbral/TSM's sold per day, which is REGIONAL (every house of the
- * region together): an estimate for one house above it is certainly too high.
  *
  * Matching hours: the diff puts sales in the UTC hour of the newer snapshot of each interval
  * (start, end]. A sale is placed in the interval whose (start, end] holds its time, so the owner's
@@ -21,8 +19,8 @@
  * A sale without a recorded cut is left out (`otherHouse`), never guessed. In a faction house the
  * character's faction (from the addon's `personajes`) must match too when it is known.
  *
- * Only derived numbers come out: per-day rates, shares and counts of hours. No snapshot, listing
- * or Umbral row is included.
+ * Only derived numbers come out: per-day rates, shares and counts of hours. No snapshot or listing
+ * row is included.
  */
 import { resolveId, type Libro } from './libro.js';
 import { MAX_GAP_SECONDS, type SalesDay } from './sales.js';
@@ -62,8 +60,6 @@ export interface DishCheck {
   unitsMissed: number;
   /** Stricter candidate count, null when no hour of the window has it yet. */
   strict: StrictCheck | null;
-  /** Umbral/TSM regional sold per day, filled by withUmbral(). */
-  umbral: number | null;
 }
 
 export interface SalesCheck {
@@ -80,13 +76,6 @@ export interface SalesCheck {
   otherHouse: number;
   uncovered: number;
   items: DishCheck[];
-  /**
-   * Factor that brings our estimate to Umbral's level (Σ Umbral / Σ ours over dishes with both),
-   * and the share of dishes where ours × factor still covers the owner's sales. Filled by
-   * withUmbral(); null without Umbral numbers.
-   */
-  factor: number | null;
-  factorConsistent: number | null;
 }
 
 export interface CheckOptions {
@@ -262,7 +251,6 @@ export function checkSales(libro: Pick<Libro, 'ventas' | 'nombres' | 'personajes
         strictSecs > 0
           ? { perDay: perDay(strictUnits, strictSecs), ownerPerDay: perDay(ownerStrict, strictSecs), hours: strictSecs / 3600, hoursUnder: strictUnder }
           : null,
-      umbral: null,
     });
   }
   items.sort((a, b) => b.ownerUnits - a.ownerUnits || a.id - b.id);
@@ -277,44 +265,16 @@ export function checkSales(libro: Pick<Libro, 'ventas' | 'nombres' | 'personajes
     otherHouse,
     uncovered,
     items,
-    factor: null,
-    factorConsistent: null,
   };
 }
 
-/**
- * Adds Umbral/TSM's sold per day (`spd`, regional) and the calibration factor. The factor is a
- * proposal only (nothing applies it): it keeps the shape of our hourly profile but takes the level
- * from TSM. It is worth using once `factorConsistent` stays near 1 (ours × factor still covers the
- * owner's sales in almost every dish); while it is well below 1 a single factor does not fit.
- */
-export function withUmbral(check: SalesCheck, spd: (id: number) => number | undefined): SalesCheck {
-  const items = check.items.map((d) => {
-    const v = spd(d.id);
-    return { ...d, umbral: v !== undefined && v > 0 ? v : null };
-  });
-  let sumU = 0;
-  let sumOurs = 0;
-  for (const d of items) {
-    if (d.umbral !== null && d.oursPerDay > 0) {
-      sumU += d.umbral;
-      sumOurs += d.oursPerDay;
-    }
-  }
-  const factor = sumOurs > 0 && sumU > 0 ? sumU / sumOurs : null;
-  const scored = factor === null ? [] : items.filter((d) => d.oursPerDay > 0);
-  const consistent = scored.filter((d) => d.oursPerDay * (factor ?? 0) >= d.ownerPerDay).length;
-  return { ...check, items, factor, factorConsistent: scored.length ? consistent / scored.length : null };
-}
-
-export type CheckNote = 'early' | 'under' | 'above-umbral' | 'strict-under' | 'strict-ok';
+export type CheckNote = 'early' | 'under' | 'strict-under' | 'strict-ok';
 
 /** Short verdicts for one dish, in order of importance. */
 export function checkNotes(d: DishCheck, hours: number): CheckNote[] {
   const notes: CheckNote[] = [];
   if (hours < CHECK_MIN_HOURS) notes.push('early');
   if (d.ownerPerDay > d.oursPerDay) notes.push('under');
-  if (d.umbral !== null && d.oursPerDay > d.umbral) notes.push('above-umbral');
   if (d.strict) notes.push(d.strict.ownerPerDay > d.strict.perDay ? 'strict-under' : 'strict-ok');
   return notes;
 }
