@@ -117,7 +117,7 @@ uploads it and the server reads it with the Lua reader in `src/core/libro.ts`.
   that dish / Σ dishes produced (crafts with `cant` 0 skipped); lost deposit = deposito ×
   returned / listed of the latest earlier listing of the same id and character; profit =
   income − cost − lost deposits, next to the app's estimate. Measured talent = average of
-  `cant − (min+max)/2` over crafts with `cant > 0`; **Usar este talento** sets the Talento field.
+  `cant − (min+max)/2` over crafts with `cant > 0`; calculations always use talent at 50 %.
 - **📈 Gráficos** (`#graficos`, `src/ui/charts.ts`, plain HTML/SVG, no library): profit by dish,
   profit per day (top 5 + Otros), profit per dish vs units sold, totals, real vs estimated.
 
@@ -132,7 +132,7 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 - Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
   the two filters (with **Ver todo**, shown while a filter is on, to turn both off; the sort is kept),
   **✨ Sugerir** and **Vaciar**.
-- **⚙️ Ajustes** (talent, share, optional max recipes per dish, Tanda mínima, oven minutes,
+- **⚙️ Ajustes** (share, optional max recipes per dish, Tanda mínima, oven minutes,
   seconds per recipe, optional gold budget) is collapsed; its open state is kept in `localStorage`
   (`cocina-forever:settings-open`).
 
@@ -196,7 +196,7 @@ on the page to use them. Without logging in the page works exactly as before (lo
 - Page (`src/ui/account.ts`): **🔑 Entrar**; once logged in it polls `/api/me/data` every 30 s and on
   focus, shows `Sincronizado: recetas HH:MM · escaneo HH:MM · libro HH:MM`, and when the PC brings
   new data it rebuilds the plan with ✨ Sugerir's logic (`Plan actualizado HH:MM (datos de tu PC
-  HH:MM)`); manual «Hacer» edits stay until the next upload. Settings (house, character, talent,
+  HH:MM)`); manual «Hacer» edits stay until the next upload. Settings (house, character,
   share, caps, oven, budget, scan realm, vendor prices) are saved on the server. **🔄 Sincronizar**
   re-reads the server; a warning shows when the PC never uploaded or has been silent for a day.
 

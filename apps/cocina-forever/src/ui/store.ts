@@ -18,7 +18,6 @@ export interface UiState {
   region: string;
   ruleset: string;
   faction: Faction;
-  talent: number;
   sharePercent: number;
   /** Optional manual cap on crafts per dish; null = automatic limit only. */
   maxPerDish: number | null;
@@ -69,7 +68,6 @@ export const DEFAULT_STATE: UiState = {
   region: 'eu',
   ruleset: 'pvp',
   faction: 'alliance',
-  talent: 50,
   sharePercent: 10,
   maxPerDish: null,
   minBatch: DEFAULT_MIN_BATCH,
@@ -102,6 +100,11 @@ export function loadState(): UiState {
     if (!raw) return structuredClone(DEFAULT_STATE);
     const stored = JSON.parse(raw) as Partial<UiState> & Record<string, unknown>;
     let migrated = false;
+    if ('talent' in stored) {
+      // The fixed talent replaced the old configurable value; discard it from saved state.
+      delete stored.talent;
+      migrated = true;
+    }
     if ('bags' in stored) {
       // Bag contents from the retired BagBrother.lua support: drop them from storage.
       delete stored.bags;

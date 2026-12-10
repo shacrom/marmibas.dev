@@ -38,9 +38,10 @@ describe('page settings ↔ server', () => {
 
   it('applies saved settings and says when the auction house changed', () => {
     const state = structuredClone(DEFAULT_STATE);
+    expect(settingsFromState(state, null)).not.toHaveProperty('talent');
     const saved = { ...settingsFromState(state, null), talent: 20, faction: 'horde' as const, character: 'Ana' };
     expect(applySettings(state, saved)).toBe(true);
-    expect(state.talent).toBe(20);
+    expect(state).not.toHaveProperty('talent');
     expect(state.character).toBe('Ana');
     expect(applySettings(state, saved)).toBe(false);
   });

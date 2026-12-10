@@ -26,7 +26,7 @@ export function buildPriceContext(input: PriceContextInput): { ctx: PriceContext
   const craftCost: Record<string, number> = {};
   for (const r of input.recipes) {
     const c = recipeCost(r.reagents, ctx);
-    if (c.complete) craftCost[r.product] = c.cost / dishesPerCraft(r.qty, r.qty, 0);
+    if (c.complete) craftCost[r.product] = c.cost / dishesPerCraft(r.qty, r.qty);
   }
   ctx.craftCost = craftCost;
   return { ctx, sources: merged.sources };

@@ -40,7 +40,6 @@ export interface OwnerSettings {
   ruleset: string;
   faction: Faction;
   character: string;
-  talent: number;
   sharePercent: number;
   maxPerDish: number | null;
   budgetGold: number | null;

@@ -220,9 +220,9 @@ describe('owner session routes', () => {
         d
       );
     expect((await put({ ...DEFAULT_OWNER_SETTINGS, talent: 25, budgetGold: 50 })).status).toBe(200);
-    expect((await store.read()).state.settings?.talent).toBe(25);
+    expect((await store.read()).state.settings).not.toHaveProperty('talent');
     expect((await put({ ...DEFAULT_OWNER_SETTINGS, hack: 1 })).status).toBe(400);
-    expect((await put({ ...DEFAULT_OWNER_SETTINGS, talent: -1 })).status).toBe(400);
+    expect((await put({ ...DEFAULT_OWNER_SETTINGS, talent: -1 })).status).toBe(200);
     const anonPut = new Request('https://wow.test/api/me/settings', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },

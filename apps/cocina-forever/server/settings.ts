@@ -9,7 +9,6 @@ export const DEFAULT_OWNER_SETTINGS: OwnerSettings = {
   ruleset: 'pvp',
   faction: 'alliance',
   character: '',
-  talent: 50,
   sharePercent: 10,
   maxPerDish: null,
   budgetGold: null,
@@ -38,7 +37,7 @@ function text(v: unknown, key: string, pattern: RegExp, nullable = false): strin
 export function parseSettings(raw: unknown): OwnerSettings {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new SettingsError('expected an object');
   const o = raw as Record<string, unknown>;
-  const extra = Object.keys(o).filter((k) => !KEYS.includes(k as keyof OwnerSettings));
+  const extra = Object.keys(o).filter((k) => k !== 'talent' && !KEYS.includes(k as keyof OwnerSettings));
   if (extra.length) throw new SettingsError(`unknown field ${extra[0]}`);
   const missing = KEYS.filter((k) => !(k in o));
   if (missing.length) throw new SettingsError(`missing field ${missing[0]}`);
@@ -58,7 +57,6 @@ export function parseSettings(raw: unknown): OwnerSettings {
     ruleset: text(o.ruleset, 'ruleset', /^[a-z]{2,10}$/) as string,
     faction: o.faction as Faction,
     character: text(o.character, 'character', /^[^\u0000-\u001f\u007f]{0,64}$/) as string,
-    talent: numberIn(o.talent, 'talent', 0, 100) as number,
     sharePercent: numberIn(o.sharePercent, 'sharePercent', 0, 100) as number,
     maxPerDish: numberIn(o.maxPerDish, 'maxPerDish', 0, 100000, true),
     budgetGold: numberIn(o.budgetGold, 'budgetGold', 0, 1e7, true),

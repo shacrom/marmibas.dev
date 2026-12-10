@@ -26,7 +26,6 @@ export interface OwnerSettings {
   ruleset: string;
   faction: Faction;
   character: string;
-  talent: number;
   sharePercent: number;
   maxPerDish: number | null;
   budgetGold: number | null;
@@ -47,7 +46,6 @@ export function settingsFromState(state: UiState, scanRealm: string | null): Own
     ruleset: state.ruleset,
     faction: state.faction,
     character: state.character.slice(0, 64),
-    talent: state.talent,
     sharePercent: state.sharePercent,
     maxPerDish: state.maxPerDish,
     budgetGold: state.budgetGold,
@@ -66,7 +64,6 @@ export function applySettings(state: UiState, s: OwnerSettings): boolean {
   state.ruleset = s.ruleset;
   state.faction = s.faction;
   if (s.character) state.character = s.character;
-  state.talent = s.talent;
   state.sharePercent = s.sharePercent;
   state.maxPerDish = s.maxPerDish;
   state.budgetGold = s.budgetGold;
