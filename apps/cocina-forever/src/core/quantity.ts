@@ -19,6 +19,7 @@ export interface QuantityResult {
   missing: number[];
   short: number[];
   estimated: number[];
+  ingredientDetails: { id: number; units: number; cost: number | null; usual: number | null }[];
 }
 
 /** Price one ingredient batch with unitPrice's vendor choice and the auction ladder. */
@@ -61,8 +62,10 @@ export function quantityFor(row: RecipeRow, crafts: number, ctx: PriceContext, f
   const missing: number[] = [];
   const short: number[] = [];
   const estimated: number[] = [];
+  const ingredientDetails: QuantityResult['ingredientDetails'] = [];
   for (const [id, qty] of row.recipe.reagents) {
     const part = ingredientBatch(id, qty, n, ctx);
+    ingredientDetails.push({ id, units: qty * n, cost: part.cost, usual: part.usual });
     if (part.cost === null) {
       complete = false;
       missing.push(id);
@@ -96,5 +99,6 @@ export function quantityFor(row: RecipeRow, crafts: number, ctx: PriceContext, f
     missing,
     short,
     estimated,
+    ingredientDetails,
   };
 }

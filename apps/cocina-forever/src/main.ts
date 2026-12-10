@@ -33,7 +33,7 @@ import {
   type Libro,
 } from './core/libro.js';
 import { ladderCost, wallUnits } from './core/depth.js';
-import { paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
+import { CHEAP_RATIO, DEAR_RATIO, paidPrices, priceVerdict, recipeIngredientsVerdict, SOLID_SAMPLES, verdictOrder, type PriceVerdict } from './core/trends.js';
 import { publishAdvice, recipePaybackDays } from './core/publish.js';
 import { alerts } from './core/alerts.js';
 import { recipeItemName } from './core/recipe-name.js';
@@ -512,35 +512,6 @@ function profitClass(p: number | null): string {
   return p === null ? '' : p > 0 ? 'pos' : 'neg';
 }
 
-/**
- * Small line under «Coste/plato»: are this recipe's ingredients cheap or dear right now against
- * their usual price (🧺 Materias primas)? Empty without history.
- */
-function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
-  const trends = data?.trends;
-  if (!trends) return '';
-  const v = recipeIngredientsVerdict(r.recipe.reagents, (id) => unitPrice(id, ctx), (id) => trends.items[String(id)]);
-  if (!v) return '';
-  const pctTxt = ratioText(v.ratio);
-  const dot = v.status === 'barato' ? '🟢' : v.status === 'caro' ? '🔴' : '🟡';
-  const word = v.status === 'barato' ? 'baratos' : v.status === 'caro' ? 'caros' : 'a precio normal';
-  const rows = v.parts
-    .map((p) => {
-      const isVendor = ctx.vendor[p.id] !== undefined && p.now === ctx.vendor[p.id];
-      const usual = p.judged ? moneyHtml(p.usual) : `<span class="muted">${isVendor ? 'vendedor' : 'sin historial'}</span>`;
-      const diff = p.judged ? tipDiff(p.now / p.usual, false) : '';
-      return `<tr><td class="tip-name">${icon(p.id)} ${esc(itemDisplayName(p.id))}${p.qty > 1 ? ` <span class="muted">×${p.qty}</span>` : ''}</td><td class="num">${moneyHtml(p.now)}</td><td class="num">${usual}</td><td class="num">${diff}</td></tr>`;
-    })
-    .join('');
-  const nowCost = v.parts.reduce((a, p) => a + p.now * p.qty, 0);
-  const usualCost = v.parts.reduce((a, p) => a + p.usual * p.qty, 0);
-  const tip = `<div class="tip-head">${dot} Ingredientes ${word} <b>${pctTxt}</b></div>
-    <table class="tip-table"><thead><tr><th>Ingrediente</th><th class="num">Ahora</th><th class="num">Habitual</th><th></th></tr></thead><tbody>${rows}</tbody>
-    <tfoot><tr><td>Una receta</td><td class="num">${moneyHtml(nowCost)}</td><td class="num">${moneyHtml(usualCost)}</td><td class="num">${tipDiff(v.ratio, false)}</td></tr></tfoot></table>
-    <p class="tip-note">${v.status === 'barato' ? 'Buen momento para comprar.' : v.status === 'caro' ? 'Si puedes, espera para comprar.' : 'Están a su precio de siempre.'} Habitual = mediana del precio mínimo en esta subasta, leído cada hora.</p>`;
-  return `<small class="ingr price-${v.status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
-}
-
 /** At the planned quantity, compare the auction ingredient bill with its usual trend price. */
 function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const crafts = state.plan[r.product] ?? 0;
@@ -550,11 +521,22 @@ function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const names = (ids: number[]) => ids.map((id) => nameOf(id).es).join(', ');
   const pct = Math.round(Math.abs(q.ratio) * 100);
   const ratioText = q.ratio < 0 ? `−${pct} %` : q.ratio > 0 ? `+${pct} %` : 'igual';
-  const cls = q.ratio < 0 ? 'pos' : q.ratio > 0 ? 'neg' : 'muted';
+  const status = q.ratio + 1 <= CHEAP_RATIO ? 'barato' : q.ratio + 1 >= DEAR_RATIO ? 'caro' : 'normal';
+  const dot = status === 'barato' ? '🟢' : status === 'caro' ? '🔴' : '🟡';
   const shortage = q.short.length ? ` · faltan: ${names(q.short)}` : '';
-  const title = `Ingredientes para ${crafts} recetas: ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost / crafts)} por receta) · a precio habitual: ${moneyLabel(q.usualCost)}${shortage}`;
   const missing = q.short.length ? ' <span class="tag warn">faltan</span>' : '';
-  return `<small class="planned-cost ${cls}" title="${esc(title)}">${ratioText}${missing}</small>`;
+  const rows = q.ingredientDetails
+    .map((p) => {
+      const currentAvg = p.cost === null || p.units === 0 ? null : p.cost / p.units;
+      const usualAvg = p.usual === null || p.units === 0 ? null : p.usual / p.units;
+      const diff = currentAvg !== null && usualAvg !== null && usualAvg > 0 ? tipDiff(currentAvg / usualAvg, false) : '';
+      return `<tr><td class="tip-name">${icon(p.id)} ${esc(itemDisplayName(p.id))}${p.units > 1 ? ` <span class="muted">×${p.units}</span>` : ''}</td><td class="num">${currentAvg === null ? '—' : moneyHtml(currentAvg)}</td><td class="num">${usualAvg === null ? '<span class="muted">sin historial</span>' : moneyHtml(usualAvg)}</td><td class="num">${diff}</td></tr>`;
+    })
+    .join('');
+  const tip = `<div class="tip-head">${dot} Ingredientes para ${crafts} recetas <b>${ratioText}</b></div>
+    <table class="tip-table"><thead><tr><th>Ingrediente</th><th class="num">Ahora/u</th><th class="num">Habitual/u</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="tip-note">Ingredientes para ${crafts} recetas: ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost / crafts)} por receta) · a precio habitual: ${moneyLabel(q.usualCost)}${shortage}</p>`;
+  return `<small class="planned-cost price-${status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Ingredientes para ${crafts} recetas ${ratioText}">${dot} ${ratioText}${missing}</small>`;
 }
 
 /** A percentage difference for tooltips, coloured for a buyer (dear = red) or a seller (dear = green). */
@@ -623,7 +605,7 @@ function syncTotals(product?: number): void {
           c.innerHTML = html;
         }
       };
-      set('cost', 'num muted', moneyHtml(costPerDish(row)) + ingredientsHtml(row, priceContext()) + plannedIngredientsHtml(row, priceContext()));
+      set('cost', 'num muted', moneyHtml(costPerDish(row)) + plannedIngredientsHtml(row, priceContext()));
       set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
       set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
@@ -718,7 +700,7 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${OWN_SALES_TITLE}"`}>${r.ownSoldPerDay === null ? '—' : `${num(r.ownSoldPerDay, r.ownSoldPerDay < 10 ? 1 : 0)}<sup class="own-mark" aria-label="Estimación propia">◆</sup>`}</td>
-        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}${plannedIngredientsHtml(r, ctx)}</td>
+        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${plannedIngredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num" title="${esc(publish?.dia === null ? 'Ventas/día: sin datos fiables todavía' : sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual.')}">${publish ? `${moneyHtml(publish.precio)}${publish.dia === null ? '' : ` · ${num(publish.dia)} /día`}${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
