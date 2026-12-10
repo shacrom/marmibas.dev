@@ -26,7 +26,7 @@ import {
   type SalesDay,
   type TimeLeft,
 } from '../src/core/sales.js';
-import { buildDepth, type MarketDepth } from '../src/core/depth.js';
+import { buildDepthSnapshot, type MarketDepth } from '../src/core/depth.js';
 import { blizzardEnv, fetchHouseAuctions, type BlizzardEnv, type Fetcher, type HouseAuctions, type Modified } from './blizzard.js';
 import { cacheGet, cacheSet } from './cache.js';
 import { blizzardReading, dayOf, recordHistory } from './history.js';
@@ -228,16 +228,17 @@ export async function recordSales(targets: HouseTarget[], ids: Set<number>, deps
  */
 export async function depthFor(
   house: number,
-  deps: Pick<SalesDeps, 'env' | 'stores' | 'now' | 'cache'> = salesDeps()
+  deps: Pick<SalesDeps, 'env' | 'stores' | 'now' | 'cache'> = salesDeps(),
+  reagentIds: ReadonlySet<number> = new Set()
 ): Promise<MarketDepth | null> {
   if (!deps.env) return null;
-  const key = `sales:v2:depth:${house}`;
+  const key = `sales:v4:depth:${house}:${[...reagentIds].sort((a, b) => a - b).join(',')}`;
   try {
     let depth = deps.cache ? await cacheGet<MarketDepth>(key) : null;
     if (!depth) {
       const { state } = await deps.stores.state(house).read();
       if (!state.snapshot) return null;
-      depth = { at: state.snapshot, items: buildDepth(state.listings.map(unpack)) };
+      depth = buildDepthSnapshot(state.listings.map(unpack), state.snapshot, undefined, undefined, reagentIds);
       if (deps.cache) await cacheSet(key, depth, 10 * 60);
     }
     if (deps.now() - depth.at > SUMMARY_MAX_AGE) return null;
@@ -251,7 +252,8 @@ export async function depthFor(
 /** Current minimum and total listed units from the same complete snapshot as the depth ladder. */
 export async function snapshotPricesFor(
   house: number,
-  deps: Pick<SalesDeps, 'env' | 'stores' | 'now'> = salesDeps()
+  deps: Pick<SalesDeps, 'env' | 'stores' | 'now'> = salesDeps(),
+  reagentIds: ReadonlySet<number> = new Set()
 ): Promise<{ at: number; items: Record<string, { minp: number; qty: number }>; depth: MarketDepth } | null> {
   if (!deps.env) return null;
   try {
@@ -269,7 +271,7 @@ export async function snapshotPricesFor(
         price.qty += listing.qty;
       }
     }
-    return { at: state.snapshot, items, depth: { at: state.snapshot, items: buildDepth(listings) } };
+    return { at: state.snapshot, items, depth: buildDepthSnapshot(listings, state.snapshot, undefined, undefined, reagentIds) };
   } catch (err) {
     console.error('snapshot prices read', err instanceof Error ? err.message : err);
     return null;

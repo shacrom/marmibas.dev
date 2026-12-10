@@ -42,9 +42,9 @@ export const POLL_MS = 30_000;
 
 export function settingsFromState(state: UiState, scanRealm: string | null): OwnerSettings {
   return {
-    region: state.region === 'us' ? 'us' : 'eu',
-    ruleset: state.ruleset,
-    faction: state.faction,
+    region: 'eu',
+    ruleset: 'pvp',
+    faction: 'alliance',
     character: state.character.slice(0, 64),
     sharePercent: state.sharePercent,
     maxPerDish: state.maxPerDish,
@@ -59,10 +59,11 @@ export function settingsFromState(state: UiState, scanRealm: string | null): Own
 
 /** Copies saved settings into the page state. Returns whether the house changed (new prices needed). */
 export function applySettings(state: UiState, s: OwnerSettings): boolean {
-  const houseChanged = state.region !== s.region || state.ruleset !== s.ruleset || state.faction !== s.faction;
-  state.region = s.region;
-  state.ruleset = s.ruleset;
-  state.faction = s.faction;
+  const houseChanged = state.region !== 'eu' || state.ruleset !== 'pvp' || state.faction !== 'alliance';
+  // Keep accepting legacy owner settings, but they no longer select this page's market.
+  state.region = 'eu';
+  state.ruleset = 'pvp';
+  state.faction = 'alliance';
   if (s.character) state.character = s.character;
   state.sharePercent = s.sharePercent;
   state.maxPerDish = s.maxPerDish;

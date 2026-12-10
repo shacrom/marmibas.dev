@@ -15,12 +15,16 @@ export interface MarketDepth {
   /** Blizzard snapshot time the ladders come from (unix seconds). */
   at: number;
   items: Record<string, Ladder>;
+  /** Items whose stored ladder omitted listings due to storage limits. */
+  truncated?: Record<string, true>;
 }
 
-/** Units kept per item: enough for big batches, small enough for the page. */
+/** Default limits for dishes, recipe items and the oven. */
 export const DEPTH_MAX_UNITS = 5000;
-/** Price steps kept per item. */
 export const DEPTH_MAX_STEPS = 40;
+/** Reagent ladders need to cover the largest ingredient quantities in a 1,200-craft batch. */
+export const REAGENT_DEPTH_MAX_UNITS = 15000;
+export const REAGENT_DEPTH_MAX_STEPS = 300;
 /** «Muro»: units listed up to this much above the cheapest price compete directly with you. */
 export const WALL_MARGIN = 0.05;
 
@@ -28,7 +32,8 @@ export const WALL_MARGIN = 0.05;
 export function buildDepth(
   listings: Pick<Listing, 'item' | 'qty' | 'unit'>[],
   maxUnits = DEPTH_MAX_UNITS,
-  maxSteps = DEPTH_MAX_STEPS
+  maxSteps = DEPTH_MAX_STEPS,
+  reagentIds: ReadonlySet<number> = new Set()
 ): Record<string, Ladder> {
   const byItem = new Map<number, Map<number, number>>();
   for (const l of listings) {
@@ -39,16 +44,45 @@ export function buildDepth(
   }
   const out: Record<string, Ladder> = {};
   for (const [item, steps] of byItem) {
+    const unitsLimit = reagentIds.has(item) ? REAGENT_DEPTH_MAX_UNITS : maxUnits;
+    const stepsLimit = reagentIds.has(item) ? REAGENT_DEPTH_MAX_STEPS : maxSteps;
     const ladder: Ladder = [];
     let units = 0;
     for (const [price, qty] of [...steps].sort((a, b) => a[0] - b[0])) {
-      if (ladder.length >= maxSteps || units >= maxUnits) break;
-      ladder.push([price, qty]);
-      units += qty;
+      if (ladder.length >= stepsLimit || units >= unitsLimit) break;
+      const kept = Math.min(qty, unitsLimit - units);
+      ladder.push([price, kept]);
+      units += kept;
     }
     out[String(item)] = ladder;
   }
   return out;
+}
+
+/** Snapshot ladders plus an explicit marker for items cut by the storage limits. */
+export function buildDepthSnapshot(
+  listings: Pick<Listing, 'item' | 'qty' | 'unit'>[],
+  at: number,
+  maxUnits = DEPTH_MAX_UNITS,
+  maxSteps = DEPTH_MAX_STEPS,
+  reagentIds: ReadonlySet<number> = new Set()
+): MarketDepth {
+  const items = buildDepth(listings, maxUnits, maxSteps, reagentIds);
+  const totals = new Map<number, Map<number, number>>();
+  for (const l of listings) {
+    if (!(l.unit > 0) || !(l.qty > 0)) continue;
+    const prices = totals.get(l.item) ?? new Map<number, number>();
+    prices.set(l.unit, (prices.get(l.unit) ?? 0) + l.qty);
+    totals.set(l.item, prices);
+  }
+  const truncated: Record<string, true> = {};
+  for (const [id, prices] of totals) {
+    const ladder = items[String(id)] ?? [];
+    const stored = ladder.reduce((n, step) => n + step[1], 0);
+    const total = [...prices.values()].reduce((n, qty) => n + qty, 0);
+    if (stored < total || ladder.length < prices.size) truncated[String(id)] = true;
+  }
+  return { at, items, ...(Object.keys(truncated).length ? { truncated } : {}) };
 }
 
 export interface LadderCost {

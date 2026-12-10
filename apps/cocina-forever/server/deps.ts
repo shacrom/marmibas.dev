@@ -39,10 +39,11 @@ export async function housePayload(query: DataQuery): Promise<DataPayload> {
   const payload = await buildPayload(query);
   payload.extraNames = await resolveMissingNames(relevantIds(payload.recipes), STATIC_DATA.items);
   const tracked = new Set(payload.recipes.flatMap((r) => [r.product, ...r.reagents.map(([id]) => id), ...r.taughtBy]));
+  const reagentIds = new Set(payload.recipes.flatMap((r) => r.reagents.map(([id]) => id)));
   const [own, trends, snapshot] = await Promise.all([
     ownSalesFor(payload.house),
     trendsFor(payload.house, tracked),
-    snapshotPricesFor(payload.house),
+    snapshotPricesFor(payload.house, undefined, reagentIds),
   ]);
   withOurPrices(payload, snapshot);
   if (own && SALES_ESTIMATE_PUBLIC) payload.ownSales = own;

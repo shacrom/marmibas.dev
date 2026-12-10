@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ahPrice,
   buildRows,
+  dishPriceVisible,
   craftsPerOven,
   DEFAULT_SETTINGS,
   dishesPerCraft,
@@ -139,6 +140,12 @@ describe('prices and costs', () => {
 });
 
 describe('rows, suggest and shopping list', () => {
+  it('keeps dishes with no sale price and hides prices under one silver', () => {
+    expect(dishPriceVisible(null)).toBe(true);
+    expect(dishPriceVisible(undefined)).toBe(true);
+    expect(dishPriceVisible({ price: 99, outlier: false })).toBe(false);
+    expect(dishPriceVisible({ price: 100, outlier: false })).toBe(true);
+  });
   const recipes = [
     recipe(100, [[1, 1]]), // fire, profitable
     recipe(200, [[1, 2]]), // oven, profitable

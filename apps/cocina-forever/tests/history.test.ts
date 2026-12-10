@@ -47,8 +47,16 @@ describe('history format', () => {
       house: 513,
       updated: T,
       at: T + 60,
-      items: { '2680': [120, 40] },
+      items: { '2680': [120, 40, 120] },
     });
+  });
+
+  it('uses the unit-weighted average of the cheapest 15%, including part of the last stack', () => {
+    const reading = blizzardReading(513, [
+      { id: 1, item: 12, qty: 10, unit: 100, left: 'LONG' },
+      { id: 2, item: 12, qty: 90, unit: 200, left: 'LONG' },
+    ], T, T + 60);
+    expect(reading.items['12']).toEqual([100, 100, 133]);
   });
 
   it('scan readings are one per realm with items, marked source "scan"', () => {

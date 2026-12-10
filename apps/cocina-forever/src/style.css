@@ -889,6 +889,24 @@ body:not([data-tab='recetas']) .controls .recipe-only {
   position: relative;
 }
 
+.quantity-col {
+  min-width: 88px;
+  white-space: nowrap;
+}
+
+.quantity-profit {
+  display: block;
+}
+
+.quantity-col small {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  min-height: 1em;
+  font-size: 11px;
+}
+
 .stats-table td.name {
   white-space: nowrap;
 }

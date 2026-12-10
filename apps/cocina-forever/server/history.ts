@@ -22,13 +22,13 @@ export interface ScanReading {
   items: Record<string, ScanPoint>;
 }
 
-/** Blizzard row: [minimum unit price, all units listed]. */
+/** Blizzard row: [minimum unit price, all units listed, average of the cheapest 15% of units]. */
 export interface BlizzardReading {
   source: 'blizzard';
   house: number;
   updated: number;
   at: number;
-  items: Record<string, [price: number, qty: number]>;
+  items: Record<string, [price: number, qty: number, market?: number]>;
 }
 
 export type Reading = ScanReading | BlizzardReading;
@@ -88,18 +88,30 @@ export function groupByDay(readings: Reading[]): Map<string, Reading[]> {
 
 export function blizzardReading(house: number, listings: Listing[], updated: number, at: number): BlizzardReading {
   const items: BlizzardReading['items'] = {};
-  const totals = new Map<string, [number, number]>();
+  const totals = new Map<string, { min: number; qty: number; listings: [number, number][] }>();
   for (const listing of listings) {
     if (!(listing.unit > 0) || !(listing.qty > 0)) continue;
     const key = String(listing.item);
     const old = totals.get(key);
-    if (!old) totals.set(key, [listing.unit, listing.qty]);
+    if (!old) totals.set(key, { min: listing.unit, qty: listing.qty, listings: [[listing.unit, listing.qty]] });
     else {
-      old[0] = Math.min(old[0], listing.unit);
-      old[1] += listing.qty;
+      old.min = Math.min(old.min, listing.unit);
+      old.qty += listing.qty;
+      old.listings.push([listing.unit, listing.qty]);
     }
   }
-  for (const [id, point] of totals) items[id] = point;
+  for (const [id, item] of totals) {
+    const wanted = Math.max(1, item.qty * 0.15);
+    let remaining = wanted;
+    let value = 0;
+    for (const [price, qty] of item.listings.sort((a, b) => a[0] - b[0])) {
+      const take = Math.min(remaining, qty);
+      value += take * price;
+      remaining -= take;
+      if (remaining <= 0) break;
+    }
+    items[id] = [item.min, item.qty, Math.round(value / wanted)];
+  }
   return { source: 'blizzard', house, updated, at, items };
 }
 

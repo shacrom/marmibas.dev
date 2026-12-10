@@ -40,7 +40,10 @@ describe('page settings ↔ server', () => {
     const state = structuredClone(DEFAULT_STATE);
     expect(settingsFromState(state, null)).not.toHaveProperty('talent');
     const saved = { ...settingsFromState(state, null), talent: 20, faction: 'horde' as const, character: 'Ana' };
+    state.region = 'us';
+    state.ruleset = 'blackwater';
     expect(applySettings(state, saved)).toBe(true);
+    expect(state).toMatchObject({ region: 'eu', ruleset: 'pvp', faction: 'alliance' });
     expect(state).not.toHaveProperty('talent');
     expect(state.character).toBe('Ana');
     expect(applySettings(state, saved)).toBe(false);
