@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { QUANTITY_BATCHES, type PriceContext, type RecipeRow } from '../src/core/calc.js';
+import { QUANTITY_BATCHES, usualPrice, type PriceContext, type RecipeRow } from '../src/core/calc.js';
 import { quantityFor } from '../src/core/quantity.js';
 import type { TrendPoint } from '../src/core/types.js';
 
@@ -48,6 +48,14 @@ describe('quantityFor', () => {
     }), 0);
     expect(q.ingredientCost).toBe(400);
     expect(q.ratio).toBeNull();
+  });
+
+  it('shows the Hacer trend comparison from the first reading while outlier pricing still waits for six', () => {
+    const trend: TrendPoint = [200, 200, 200, 200, 200, 1, 1];
+    const q = quantityFor(row([[1, 1]]), 2, ctx({ trends: { '1': trend } }), 0);
+    expect(q.usualCost).toBe(400);
+    expect(q.ratio).toBeCloseTo(-0.5);
+    expect(usualPrice(1, { '1': trend })).toBeNull();
   });
 
   it('marks a real shortage, but estimates a truncated ladder at its last step', () => {

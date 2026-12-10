@@ -74,8 +74,9 @@ describe('priceVerdict', () => {
     expect(priceVerdict(110, trend(100)).status).toBe('caro');
   });
 
-  it("does not judge without enough history, never against Umbral's region-wide average", () => {
-    expect(priceVerdict(2000, trend(1894, MIN_SAMPLES - 1))).toMatchObject({ status: 'sin-datos', ref: null });
+  it("judges from the first reading, never against Umbral's region-wide average", () => {
+    expect(priceVerdict(2000, trend(1894, 1))).toMatchObject({ status: 'normal', ref: 1894, samples: 1 });
+    expect(priceVerdict(2000, trend(1894, 0))).toMatchObject({ status: 'sin-datos', ref: null });
     expect(priceVerdict(2000, trend(1894, 16))).toMatchObject({ status: 'normal', ref: 1894, samples: 16 });
     expect(priceVerdict(130, undefined)).toMatchObject({ status: 'sin-datos', ref: null, samples: 0 });
     expect(priceVerdict(null, trend(100))).toMatchObject({ status: 'sin-datos', ref: 100 });
