@@ -11,6 +11,8 @@
  */
 import { RULESET_IDS } from '../server/blizzard.js';
 import { recordSales, type HouseTarget } from '../server/sales.js';
+import { foreverEconomyStore, refreshForeverEconomy } from '../server/forevereconomy.js';
+import { STATIC_DATA } from '../src/data/static-data.js';
 import { findSet, getHouseSnapshot, getHouses, getRecipes, relevantIds, type DataQuery } from '../server/umbral.js';
 
 /** Houses kept warm: the default (EU, PvP, Alliance) and its Blackwater house. */
@@ -41,6 +43,18 @@ export async function GET(request: Request): Promise<Response> {
       if (ruleset) targets.push({ house: snapshot.house, ruleset });
     }
     results.push({ sales: await recordSales(targets, relevantIds(recipes)) });
+    // Provisional sold/day (Forever Economy): last, and never allowed to fail the Blizzard refresh.
+    try {
+      const foreverEconomy = await refreshForeverEconomy({
+        recipes,
+        staticData: STATIC_DATA,
+        stores: { alliance: foreverEconomyStore('alliance') },
+        now: () => Math.floor(Date.now() / 1000),
+      });
+      results.push({ foreverEconomy });
+    } catch (err) {
+      results.push({ foreverEconomy: { error: err instanceof Error ? err.message : String(err) } });
+    }
     return Response.json({ ok: true, results }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('refresh', err instanceof Error ? err.message : err);

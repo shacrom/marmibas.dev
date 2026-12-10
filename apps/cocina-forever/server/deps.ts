@@ -10,6 +10,7 @@ import { defaultDeps, type Deps } from './routes.js';
 import { blobSalesStores, ownSalesFor, SALES_ESTIMATE_PUBLIC, snapshotPricesFor } from './sales.js';
 import { blobDoc, stateStore } from './store.js';
 import { trendsFor } from './trends.js';
+import { foreverEconomyFor } from './forevereconomy.js';
 import { buildPayload, getRecipes, relevantIds, type DataQuery } from './umbral.js';
 
 /** Adds auction prices from our snapshot to the Umbral item metadata. */
@@ -40,13 +41,15 @@ export async function housePayload(query: DataQuery): Promise<DataPayload> {
   payload.extraNames = await resolveMissingNames(relevantIds(payload.recipes), STATIC_DATA.items);
   const tracked = new Set(payload.recipes.flatMap((r) => [r.product, ...r.reagents.map(([id]) => id), ...r.taughtBy]));
   const reagentIds = new Set(payload.recipes.flatMap((r) => r.reagents.map(([id]) => id)));
-  const [own, trends, snapshot] = await Promise.all([
+  const [own, trends, snapshot, foreverEconomy] = await Promise.all([
     ownSalesFor(payload.house),
     trendsFor(payload.house, tracked),
     snapshotPricesFor(payload.house, undefined, reagentIds),
+    foreverEconomyFor(query.faction, Math.floor(Date.now() / 1000)),
   ]);
   withOurPrices(payload, snapshot);
   if (own && SALES_ESTIMATE_PUBLIC) payload.ownSales = own;
+  if (foreverEconomy) payload.foreverEconomy = foreverEconomy;
   if (snapshot) payload.depth = snapshot.depth;
   if (trends) payload.trends = trends;
   return payload;
