@@ -34,6 +34,8 @@ export interface UiState {
   secondsPerCraft: number;
   onlyKnown: boolean;
   hideLosing: boolean;
+  /** Show the batch-profit columns in the recipes table. */
+  quantityView: boolean;
   /** Marks state saved after both recipe filters became on by default (one-time migration). */
   filtersDefaultOn: true;
   character: string;
@@ -79,6 +81,7 @@ export const DEFAULT_STATE: UiState = {
   secondsPerCraft: 3,
   onlyKnown: true,
   hideLosing: true,
+  quantityView: false,
   filtersDefaultOn: true,
   character: DEFAULT_CHARACTER,
   known: {},
@@ -123,6 +126,10 @@ export function loadState(): UiState {
     }
     if (migrated) localStorage.setItem(KEY, JSON.stringify(stored));
     const state = { ...structuredClone(DEFAULT_STATE), ...stored };
+    // Auction selection is fixed for this page; discard choices saved by older versions.
+    state.region = 'eu';
+    state.ruleset = 'pvp';
+    state.faction = 'alliance';
     // Before the automatic limit (no budgetGold yet) 200 was the fixed default: no manual cap now.
     if (!('budgetGold' in stored) && stored.maxPerDish === 200) state.maxPerDish = null;
     // A column that no longer exists (the removed Existencias, key 'days') falls back to the default sort.

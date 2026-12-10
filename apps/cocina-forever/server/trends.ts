@@ -7,7 +7,7 @@ import { cacheGet, cacheSet } from './cache.js';
 import { blobDayStore, dayOf, type DayStore, type Reading } from './history.js';
 
 /** Days of history summarised. */
-export const TREND_DAYS = 14;
+export const TREND_DAYS = 7;
 const DAY = 86400;
 
 /** Value at quantile q (0–1) of an ascending list, linear between neighbours. */
@@ -37,9 +37,11 @@ export function buildTrends(readings: Reading[], house: number, ids: Iterable<nu
     let since = 0;
     for (const r of own) {
       const p = r.items[key];
-      if (!p || p[0] <= 0 || (p[1] ?? 0) <= 0) continue;
+      if (!p) continue;
+      const market = p[2];
+      if (market === undefined || market <= 0 || (p[1] ?? 0) <= 0) continue;
       if (!since) since = r.updated;
-      prices.push(p[0]);
+      prices.push(market);
     }
     if (!prices.length) continue;
     prices.sort((a, b) => a - b);
@@ -67,7 +69,7 @@ function trendDeps(): TrendDeps {
 
 /** Usual prices of `ids` in one house, or null (no storage, no history, any error). Unreadable days are skipped. */
 export async function trendsFor(house: number, ids: Iterable<number>, deps: TrendDeps = trendDeps()): Promise<PriceTrends | null> {
-  const key = `trends:v3:${house}`;
+  const key = `trends:v4:${house}`;
   try {
     let trends = deps.cache ? await cacheGet<PriceTrends>(key) : null;
     if (!trends) {

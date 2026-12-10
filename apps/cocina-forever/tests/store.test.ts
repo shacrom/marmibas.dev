@@ -58,6 +58,7 @@ describe('loadState', () => {
     expect(loadState().sort).toEqual({ key: 'name', dir: 1 });
     storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'total', dir: -1 } }));
     expect(loadState().sort).toEqual({ key: 'total', dir: -1 });
+    expect(loadState().quantityView).toBe(false);
   });
 
   it('migrates the former Ventas/día sort key to own sales', () => {
@@ -65,6 +66,13 @@ describe('loadState', () => {
     (globalThis as { localStorage?: unknown }).localStorage = storage;
     expect(loadState().sort).toEqual({ key: 'ownSales', dir: 1 });
     expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}').sort).toEqual({ key: 'ownSales', dir: 1 });
+  });
+
+  it('forces the auction market to EU PvP Alliance when loading old saved choices', () => {
+    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({
+      'cocina-forever:v1': JSON.stringify({ region: 'us', ruleset: 'blackwater', faction: 'horde' }),
+    });
+    expect(loadState()).toMatchObject({ region: 'eu', ruleset: 'pvp', faction: 'alliance' });
   });
 
   it('starts both recipe filters on for a new visitor', () => {

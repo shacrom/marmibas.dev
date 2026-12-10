@@ -12,6 +12,8 @@ export const OVEN_ITEM_ID = 279982;
 export const TALENT_PERCENT = 50;
 /** Share of a dish's daily market sales one seller can realistically take. */
 export const MARKET_SHARE = 0.25;
+/** Quantity columns shown in the recipes table, in crafts (recetas). */
+export const QUANTITY_BATCHES = [100, 300, 600, 800, 1000, 1200] as const;
 
 export interface Settings {
   /** Auction house cut as a fraction (0.05 faction house, 0.15 Blackwater). */
@@ -90,6 +92,14 @@ export function isOutlier(p: Pick<ItemPrice, 'minp' | 'qty'>, usual: number | nu
 export interface AhPrice {
   price: number;
   outlier: boolean;
+}
+
+/** Dishes priced below one silver are omitted from the live cooking views. */
+export const MIN_DISH_PRICE = 100;
+
+/** Keep dishes with no sale price; otherwise require at least one silver. */
+export function dishPriceVisible(sell: AhPrice | null | undefined): boolean {
+  return sell === null || sell === undefined || sell.price >= MIN_DISH_PRICE;
 }
 
 /** The auction price we trust: minp, or our usual price when minp is an outlier. */

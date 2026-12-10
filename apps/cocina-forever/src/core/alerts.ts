@@ -92,6 +92,7 @@ export function alerts(input: AlertsInput): Alert[] {
   }
   const libro = input.libro;
   if (libro) {
+    const dishIds = new Set(input.recipes.map((recipe) => recipe.product));
     const now = input.now ?? Date.now() / 1000;
     const latest = new Map<number, (typeof libro.publicadas)[number]>();
     for (const listing of libro.publicadas) {
@@ -108,6 +109,7 @@ export function alerts(input: AlertsInput): Alert[] {
         : itemPrice(id, input.ctx)?.price;
       if (!marketPrice || !Number.isFinite(marketPrice) || marketPrice >= unidad) continue;
       const row = input.rows.find((r) => r.product === id);
+      if (dishIds.has(id) && !row) continue;
       const advice = row ? publishAdvice(row, input.ctx, input.trends, input.settings) : null;
       const floor = advice?.precio ?? 0;
       const suggestion: AlertPart[] = floor > 0 && marketPrice < floor * 0.9

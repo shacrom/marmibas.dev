@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildDepth, ladderCost, unitsUpTo, wallUnits, type MarketDepth } from '../src/core/depth.js';
+import { buildDepth, buildDepthSnapshot, ladderCost, unitsUpTo, wallUnits, type MarketDepth } from '../src/core/depth.js';
 import { bulkUnitPrice, recipeCost, type PriceContext } from '../src/core/calc.js';
 import { depthFor, emptyHouseState, pack, snapshotPricesFor, type HouseState } from '../server/sales.js';
 import { memoryDoc } from '../server/store.js';
@@ -32,8 +32,21 @@ describe('buildDepth', () => {
     );
     expect(cut['1']).toEqual([
       [1, 30],
-      [2, 30],
+      [2, 20],
     ]);
+  });
+  it('reserves the deep limits for reagent ids and marks both kinds of truncation', () => {
+    const listings = [
+      ...Array.from({ length: 320 }, (_, i) => ({ item: 1, qty: 1, unit: i + 1 })),
+      ...Array.from({ length: 50 }, (_, i) => ({ item: 2, qty: 1, unit: i + 1 })),
+      ...Array.from({ length: 200 }, (_, i) => ({ item: 3, qty: 100, unit: i + 1 })),
+    ];
+    const depth = buildDepthSnapshot(listings, 1000, undefined, undefined, new Set([1, 3]));
+    expect(depth.items['1']).toHaveLength(300);
+    expect(depth.items['2']).toHaveLength(40);
+    expect(depth.items['3']).toHaveLength(150);
+    expect(depth.truncated).toEqual({ '1': true, '2': true, '3': true });
+    expect((depth.items['3'] ?? []).reduce((sum, [, qty]) => sum + qty, 0)).toBe(15000);
   });
 });
 

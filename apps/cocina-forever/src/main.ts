@@ -2,12 +2,12 @@ import './style.css';
 import { auctionatorList } from './core/auctionator.js';
 import {
   buildRows,
+  dishPriceVisible,
   dishesPerCraft,
   feeFor,
   OVEN_ITEM_ID,
+  QUANTITY_BATCHES,
   shoppingList,
-  suggest,
-  SUGGEST_DISHES,
   tickedPlan,
   tickedProfit,
   totalProfit,
@@ -22,7 +22,8 @@ import {
   type ShoppingList,
   unitPrice,
 } from './core/calc.js';
-import { planner, PLANNER_OVERHEAD } from './core/planner.js';
+import { quantityFor } from './core/quantity.js';
+import { PLANNER_OVERHEAD } from './core/planner.js';
 import {
   appNameIndex,
   emptyLibro,
@@ -74,7 +75,6 @@ import {
   latestCharacter,
   login,
   logout,
-  pcDataTime,
   POLL_MS,
   saveSettings,
   settingsFromState,
@@ -91,7 +91,6 @@ const UMBRAL_HOME = 'https://umbralmarket.com/forever';
 const state: UiState = loadState();
 let data: DataPayload | null = loadCachedData<DataPayload>();
 let loadError = '';
-let flash = '';
 
 let scan: StoredScan | null = loadScan();
 /** Item id -> where its auction price came from, refreshed by priceContext(). */
@@ -321,7 +320,6 @@ async function fetchData(): Promise<void> {
   } catch (err) {
     loadError = err instanceof Error ? err.message : String(err);
   }
-  autoPlan();
   renderAll();
 }
 
@@ -346,29 +344,6 @@ function writeFlag(key: string, on: boolean): void {
   }
 }
 
-const FACTION_LABEL: Record<Faction, string> = {
-  alliance: 'Alianza 5 %',
-  horde: 'Horda 5 %',
-  neutral: 'Blackwater 15 %',
-};
-
-/** One selector for region + realm set + faction: value "region|ruleset|faction". */
-function houseSelect(): string {
-  const sets = (data?.sets ?? []).filter((s) => !s.empty && s.ruleset).map((s) => [s.ruleset as string, s.label] as const);
-  if (!sets.some(([r]) => r === state.ruleset)) sets.unshift([state.ruleset, data?.ruleset === state.ruleset ? data.label : state.ruleset]);
-  const groups = ['eu', 'us'].map((region) => {
-    const options = sets.flatMap(([ruleset, label]) =>
-      (Object.keys(FACTION_LABEL) as Faction[]).map((f) => {
-        const selected = region === state.region && ruleset === state.ruleset && f === state.faction;
-        const text = `${region.toUpperCase()} · ${label} · ${FACTION_LABEL[f]}`;
-        return `<option value="${esc(`${region}|${ruleset}|${f}`)}" ${selected ? 'selected' : ''}>${esc(text)}</option>`;
-      })
-    );
-    return `<optgroup label="${region.toUpperCase()}">${options.join('')}</optgroup>`;
-  });
-  return `<select id="house" title="Región · reinos · subasta (comisión)">${groups.join('')}</select>`;
-}
-
 function renderHeader(): void {
   const characters = [...new Set([state.character, ...Object.keys(state.known)])].filter(Boolean);
   const numField = (id: string, label: string, title: string, value: number | null, attrs: string) =>
@@ -380,24 +355,17 @@ function renderHeader(): void {
         <input id="character" list="characters" value="${esc(state.character)}" autocomplete="off">
         <datalist id="characters">${characters.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
       </label>
-      <label class="recipe-only">Subasta${houseSelect()}</label>
       <label class="check recipe-only"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
       <label class="check recipe-only"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
+      <button id="quantityView" class="btn btn-sm recipe-only" type="button" aria-pressed="${state.quantityView}">📦 Por cantidad ${state.quantityView ? '✓' : ''}</button>
       ${filtersActive(state) ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
-      <span class="ctl-buttons recipe-only">
-        <button id="suggest" class="btn btn-gold" type="button">✨ Sugerir</button>
-        <span class="worth">Planificar: <input id="planBudget" type="number" min="0" step="0.01" value="${state.budgetGold ?? ''}" placeholder="oro" aria-label="Presupuesto de oro"> o · <input id="planHours" type="number" min="0.25" max="24" step="0.25" value="${state.planHours}" aria-label="Horas para cocinar"> h <button id="plan" class="btn" type="button">Planificar</button></span>
-        <button id="clear" class="btn" type="button">Vaciar</button>
-      </span>
     </div>
     <details id="settings" class="settings recipe-only" ${settingsOpen ? 'open' : ''}>
       <summary>⚙️ Ajustes</summary>
       <div class="ctl-row">
         ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
         ${numField('maxPerDish', 'Máx. recetas/plato', 'Ventas/día: sin datos fiables; no hay límite automático todavía', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
-        ${numField('minCrafts', 'Recetas mín.', '✨ Sugerir propone al menos estas recetas de cada plato (con el talento al 50 % dan más platos), y solo si siguen dejando beneficio a esa cantidad', state.minCrafts, 'min="1" max="100000" step="1"')}
-        ${numField('minSoldPerDay', 'Ventas mín./día', '✨ Sugerir no puede filtrar por ventas mientras no haya una cifra fiable', state.minSoldPerDay, 'min="0" max="1000000" step="1"')}
-        ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
+        ${numField('minSoldPerDay', 'Ventas mín./día', 'Avisos: ventas diarias mínimas para considerar activa una receta', state.minSoldPerDay, 'min="0" max="1000000" step="1"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
         ${numField('secondsPerCraft', 's/receta', "Segundos por receta (Cookie's Stirring Rod: −25 %)", state.secondsPerCraft, 'min="0.5" max="10" step="0.25"')}
       </div>
@@ -420,7 +388,6 @@ function renderFileStatus(): string {
   const parts = [
     `<span class="recipe-only">${knownCount} recetas${fromFile ? '' : ' (lista inicial)'}</span>`,
     libroSize(libro) ? `<span>Libro ${libroSize(libro)} apuntes</span>` : '',
-    flash ? `<span class="flash">${esc(flash)}</span>` : '',
   ].filter(Boolean);
   const details = [
     fromFile ? `Recetas de CraftProfit.lua (${state.character})` : 'Lista inicial de recetas: entra con 🔑 para usar las que sube tu PC',
@@ -470,12 +437,13 @@ function renderScanSource(): string {
 // ---------------------------------------------------------------- render: table
 
 let rowsCache: RecipeRow[] = [];
+let hiddenDishCount = 0;
 
 const OWN_SALES_TITLE = 'Estimación propia (fotos horarias de Blizzard)';
 
 function computeRows(): RecipeRow[] {
   if (!data) return [];
-  rowsCache = buildRows({
+  const allRows = buildRows({
     recipes: data.recipes,
     known: knownFor(state),
     ovenRecipes: new Set(STATIC_DATA.ovenRecipes),
@@ -484,6 +452,8 @@ function computeRows(): RecipeRow[] {
     ownSales: data.ownSales,
     plan: plan(),
   });
+  rowsCache = allRows.filter((row) => dishPriceVisible(row.sell));
+  hiddenDishCount = allRows.length - rowsCache.length;
   return rowsCache;
 }
 
@@ -551,7 +521,7 @@ function totalCell(total: number | null): string {
 /** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
 function tickedTotalFoot(): string {
   const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
-  return `<tfoot><tr class="ticked-total"><td colspan="13" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
+  return `<tfoot><tr class="ticked-total"><td colspan="${13 + (state.quantityView ? QUANTITY_BATCHES.length : 0)}" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
 }
 
 const COST_TITLE =
@@ -709,7 +679,7 @@ function renderTable(): void {
   const head = COLUMNS.map(([key, label, cls]) => {
     const active = state.sort.key === key;
     return `<th class="${cls} sortable ${active ? 'active' : ''}" data-sort="${key}" ${key === 'name' ? 'colspan="2"' : ''} aria-sort="${active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}">${label}${active ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : ''}${key === 'make' ? MAKE_ALL_INPUT : ''}</th>`;
-  }).join('');
+  }).join('') + (state.quantityView ? QUANTITY_BATCHES.map((n) => `<th class="num quantity-col" title="recetas">${n}</th>`).join('') : '');
   const tickHead = `<th class="center tick-col"><input id="tickAll" class="tick" type="checkbox" aria-label="Marcar todas las recetas con «Hacer» para la lista de la compra, o quitar todas las marcas"></th>`;
   const ticked = tickedFor(state);
 
@@ -733,11 +703,23 @@ function renderTable(): void {
       const learnRecipe = !r.known && r.recipe.taughtBy.length
         ? `<div class="learn">Receta: ${recipePrice === null ? 'no se vende en subasta' : `${moneyHtml(recipePrice)}${payback}`}</div>`
         : '';
+      const quantityCells = state.quantityView ? QUANTITY_BATCHES.map((crafts) => {
+        const q = quantityFor(r, crafts, ctx, settings().fee);
+        const ratio = q.ratio === null ? '' : `<small class="${q.ratio < 0 ? 'pos' : q.ratio > 0 ? 'neg' : ''}">${q.ratio > 0 ? '+' : q.ratio < 0 ? '−' : ''}${num(Math.abs(q.ratio) * 100, 0)} %</small>`;
+        const missing = q.short.length ? '<span class="tag warn" title="No hay unidades suficientes en la subasta">faltan</span>' : '';
+        const names = (ids: number[]) => ids.map((id) => nameOf(id).es).join(', ');
+        const details = [`${crafts} recetas ≈ ${num(q.dishes)} platos`, `ingredientes ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost === null ? null : q.ingredientCost / crafts)} por receta)`, `habitual ${moneyLabel(q.usualCost)}`, `venta ${moneyLabel(q.sell)} por plato`, `beneficio total ${moneyLabel(q.profitTotal)}`];
+        if (q.short.length) details.push(`faltan: ${names(q.short)}`);
+        if (q.estimated.length) details.push('estimado: la subasta tiene más escalones de los que guardamos');
+        details.push('Se calcula con el precio de venta de ahora para todos los platos; vender muchos puede bajarlo.');
+        const cls = q.profitPerDish === null ? '' : q.profitPerDish > 0 ? 'pos' : 'neg';
+        return `<td class="num quantity-col" title="${esc(details.join(' · '))}"><span class="quantity-profit ${cls}">${moneyHtml(q.profitPerDish)}</span><small>${ratio}${missing}</small></td>`;
+      }).join('') : '';
       return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(r.limit ? limitText(r.limit, r.cap) : 'Ventas/día: sin datos fiables todavía')}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested ?? '—'}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
-        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}${r.dishes !== 1 ? ` · ≈${num(r.dishes, 2)} platos/receta` : ''}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
+        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${OWN_SALES_TITLE}"`}>${r.ownSoldPerDay === null ? '—' : `${num(r.ownSoldPerDay, r.ownSoldPerDay < 10 ? 1 : 0)}<sup class="own-mark" aria-label="Estimación propia">◆</sup>`}</td>
@@ -748,12 +730,13 @@ function renderTable(): void {
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
+        ${quantityCells}
       </tr>`;
     })
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `${alertHtml}<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="13" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>`
+    ? `${alertHtml}<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || `<tr><td colspan="${13 + (state.quantityView ? QUANTITY_BATCHES.length : 0)}" class="empty">Ninguna receta con estos filtros.</td></tr>`}</tbody>${tickedTotalFoot()}</table>${hiddenDishCount > 0 ? `<p class="tip-note">Ocultos ${hiddenDishCount} platos que valen menos de 1 plata.</p>` : ''}`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
   syncTickAll();
 }
@@ -1202,7 +1185,8 @@ function renderMaterials(): void {
   }
   const ctx = priceContext();
   const known = knownFor(state);
-  const recipes = data.recipes.filter((r) => materialsAll || known.has(r.product));
+  const visibleProducts = new Set(computeRows().map((row) => row.product));
+  const recipes = data.recipes.filter((r) => visibleProducts.has(r.product) && (materialsAll || known.has(r.product)));
   const usedIn = new Map<number, number[]>();
   for (const r of recipes) for (const [id] of r.reagents) usedIn.set(id, [...(usedIn.get(id) ?? []), r.product]);
   const paid = paidPrices(libro.compras, state.statsPj || null);
@@ -1301,23 +1285,6 @@ let syncBusy = false;
 let settingsAt = 0;
 let pushedSettings = '';
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
-const PLAN_KEY = 'cocina-forever:auto-plan';
-
-interface AutoPlan {
-  /** synced.updatedAt the plan was made for. */
-  sig: number;
-  at: number;
-  pc: number;
-}
-
-function readAutoPlan(): AutoPlan | null {
-  try {
-    return JSON.parse(localStorage.getItem(PLAN_KEY) ?? 'null') as AutoPlan | null;
-  } catch {
-    return null;
-  }
-}
-
 function currentSettings(): string {
   return JSON.stringify(settingsFromState(state, scan?.chosen ?? null));
 }
@@ -1371,37 +1338,6 @@ function applySynced(d: SyncedData): void {
   saveState(state);
   if (!d.settings) scheduleSettingsPush();
   if (houseChanged) void fetchData();
-  autoPlan();
-}
-
-/**
- * When the PC brings new data, the plan is rebuilt with ✨ Sugerir's logic and the saved
- * settings. Manual edits of «Hacer» stay until the next upload.
- */
-function suggestPlan(): Map<number, number> {
-  const budget = state.budgetGold === null ? null : Math.round(state.budgetGold * 10000);
-  return suggest(rowsCache, SUGGEST_DISHES, budget, 1, {
-    minCrafts: state.minCrafts,
-    minSoldPerDay: state.minSoldPerDay,
-    ctx: priceContext(),
-    fee: settings().fee,
-    settings: settings(),
-    trends: data?.trends?.items,
-  });
-}
-
-function autoPlan(): void {
-  if (!ownerUser || !synced || !data || !synced.updatedAt) return;
-  if (readAutoPlan()?.sig === synced.updatedAt) return;
-  computeRows();
-  const picks = suggestPlan();
-  state.plan = Object.fromEntries(picks);
-  saveState(state);
-  try {
-    localStorage.setItem(PLAN_KEY, JSON.stringify({ sig: synced.updatedAt, at: Math.floor(Date.now() / 1000), pc: pcDataTime(synced) }));
-  } catch {
-    // Without storage the plan is just rebuilt on the next visit.
-  }
 }
 
 async function pollSynced(force = false): Promise<void> {
@@ -1417,9 +1353,6 @@ async function pollSynced(force = false): Promise<void> {
     } else if (result.status === 'ok') {
       syncedEtag = result.etag;
       applySynced(result.data);
-    }
-    if (force && synced) {
-      flash = synced.lastUpload ? `Datos de tu PC al día (última subida ${fileTime(synced.lastUpload.at * 1000)})` : 'Tu PC todavía no ha subido nada';
     }
   } catch (err) {
     syncError = `No se pudo sincronizar: ${err instanceof Error ? err.message : err}`;
@@ -1449,10 +1382,6 @@ function renderAccount(): void {
       at('escaneo', synced.scan?.syncedAt),
       at('libro', synced.libro?.syncedAt)
     );
-    const plan = readAutoPlan();
-    if (plan && plan.sig === synced.updatedAt) {
-      parts.push(`<span class="flash">Plan actualizado ${esc(fileTime(plan.at * 1000))} (datos de tu PC ${esc(fileTime(plan.pc * 1000))})</span>`);
-    }
     const warn = staleWarning(synced, Math.floor(Date.now() / 1000));
     if (warn) parts.push(`<span class="err">${esc(warn)}</span>`);
   }
@@ -1476,7 +1405,6 @@ function bindAccount(): void {
         ownerUser = null;
         synced = null;
         syncedEtag = null;
-        flash = 'Has salido: entra con 🔑 para ver los datos que sube tu PC';
         renderAll();
       });
     }
@@ -1552,25 +1480,17 @@ function setupTips(): void {
 // ---------------------------------------------------------------- events
 
 function numberInput(id: string, value: string): void {
-  if (id === 'planBudget') id = 'budgetGold';
-  if (id === 'planHours') {
-    const n = Number(value);
-    if (Number.isFinite(n)) state.planHours = Math.max(0.25, Math.min(24, n));
-    return;
-  }
-  if (id === 'maxPerDish' || id === 'budgetGold') {
+  if (id === 'maxPerDish') {
     // Optional fields: empty (or not a positive number) clears them.
     const n = Number(value);
     const v = value.trim() === '' || !Number.isFinite(n) || n <= 0 ? null : n;
-    if (id === 'maxPerDish') state.maxPerDish = v === null ? null : Math.max(1, Math.min(10000, Math.floor(v)));
-    else state.budgetGold = v === null ? null : Math.min(1_000_000, Math.round(v * 10000) / 10000);
+    state.maxPerDish = v === null ? null : Math.max(1, Math.min(10000, Math.floor(v)));
     return;
   }
   const v = Number(value);
   if (!Number.isFinite(v)) return;
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
   if (id === 'share') state.sharePercent = clamp(v, 1, 100);
-  if (id === 'minCrafts') state.minCrafts = clamp(Math.floor(v), 1, 100000);
   if (id === 'minSoldPerDay') state.minSoldPerDay = clamp(Math.floor(v), 0, 1_000_000);
   if (id === 'ovenMinutes') state.ovenMinutes = clamp(v, 1, 60);
   if (id === 'secondsPerCraft') state.secondsPerCraft = clamp(v, 0.5, 10);
@@ -1582,15 +1502,7 @@ function bind(): void {
   controls.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
     if (t.id === 'character') state.character = t.value.trim() || DEFAULT_CHARACTER;
-    else if (t.id === 'house') {
-      const [region = state.region, ruleset = state.ruleset, faction = state.faction] = t.value.split('|');
-      state.region = region;
-      state.ruleset = ruleset;
-      state.faction = faction as Faction;
-      persist();
-      void fetchData();
-      return;
-    } else if (t.id === 'onlyKnown') state.onlyKnown = t.checked;
+    else if (t.id === 'onlyKnown') state.onlyKnown = t.checked;
     else if (t.id === 'hideLosing') state.hideLosing = t.checked;
     else numberInput(t.id, t.value);
     persist();
@@ -1598,39 +1510,12 @@ function bind(): void {
   });
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.id === 'plan') {
-      const picks = planner(rowsCache, { budget: state.budgetGold === null ? null : Math.round(state.budgetGold * 10000), hours: state.planHours, owned: ownedStock(), rules: {
-        minSoldPerDay: state.minSoldPerDay,
-        minCrafts: state.minCrafts,
-        ctx: priceContext(),
-        fee: settings().fee,
-        settings: settings(),
-        trends: data?.trends?.items,
-      } });
-      state.plan = Object.fromEntries(picks.crafts);
-      flash = rowsCache.length && rowsCache.every((r) => r.soldPerDay === null)
-        ? 'Ventas/día: sin datos fiables todavía; el planificador no puede calcular cantidades.'
-        : `Plan: ${picks.crafts.size} platos · ${num(picks.totalCrafts)} recetas · inversión ${num(picks.investment / 10000, 2)} o · beneficio ~${num(picks.profit / 10000, 2)} o · ${num(picks.goldPerHour / 10000, 2)} o/h (limita: ${picks.limitedBy})`;
-      persist();
-      renderAll();
-    } else if (t.id === 'suggest') {
-      const picks = suggestPlan();
-      state.plan = Object.fromEntries(picks);
-      const budget = state.budgetGold === null ? '' : ` (máx. ${num(state.budgetGold, 2)} oro)`;
-      flash = picks.size
-        ? `Sugeridas ${picks.size} recetas${budget}`
-        : rowsCache.length && rowsCache.every((r) => r.soldPerDay === null)
-          ? 'Ventas/día: sin datos fiables todavía; no se pueden sugerir cantidades.'
-          : `Nada que sugerir: ningún plato que sepas deja beneficio haciendo ${num(state.minCrafts)} recetas${budget}`;
+    if (t.id === 'quantityView') {
+      state.quantityView = !state.quantityView;
       persist();
       renderAll();
     } else if (t.id === 'showAll') {
       clearFilters(state);
-      persist();
-      renderAll();
-    } else if (t.id === 'clear') {
-      state.plan = {};
-      flash = '';
       persist();
       renderAll();
     }
@@ -1651,7 +1536,6 @@ function bind(): void {
     if ((e.target as HTMLElement).id !== 'scanClear') return;
     scan = null;
     saveScan(null);
-    flash = 'Escaneo de Auctionator quitado';
     renderAll();
   });
   $('#source').addEventListener('change', (e) => {
@@ -1695,7 +1579,6 @@ function bind(): void {
         libro = emptyLibro();
         confirmClear = false;
         void clearHistory();
-        flash = 'Historial del Libro de Subasta borrado';
         renderAll();
       }
     });
