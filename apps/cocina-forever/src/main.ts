@@ -1,5 +1,4 @@
 import './style.css';
-import { auctionatorList } from './core/auctionator.js';
 import {
   buildRows,
   dishPriceVisible,
@@ -44,7 +43,7 @@ import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profi
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml, moneyLabel } from './core/money.js';
 import { CHECK_MIN_HOURS, checkNotes, type CheckNote, type SalesCheck } from './core/salescheck.js';
-import { pickRealm, type PriceSource } from './core/scan.js';
+import type { PriceSource } from './core/scan.js';
 import { applyScan as applyLibroScan } from './core/game-scan.js';
 import { salesByHour } from './core/sales-by-hour.js';
 import type { DataPayload, Faction, ItemName } from './core/types.js';
@@ -55,14 +54,11 @@ import {
   filtersActive,
   knownFor,
   loadCachedData,
-  loadScan,
   loadState,
   saveCachedData,
-  saveScan,
   saveState,
   setTicked,
   tickedFor,
-  type StoredScan,
   type SortKey,
   type UiState,
 } from './ui/store.js';
@@ -92,7 +88,6 @@ const state: UiState = loadState();
 let data: DataPayload | null = loadCachedData<DataPayload>();
 let loadError = '';
 
-let scan: StoredScan | null = loadScan();
 /** Item id -> where its auction price came from, refreshed by priceContext(). */
 let priceSources: Record<string, PriceSource> = {};
 /** Merged «Libro de Subasta» history (IndexedDB). */
@@ -186,27 +181,18 @@ function priceContext(): PriceContext {
     updated: data?.updated ?? 0,
     recipes: data?.recipes ?? [],
     trends: data?.trends?.items,
-    scanItems: ownerUser ? activeScan().items : null,
     staticItems: STATIC_DATA.items,
     vendorOverrides: state.vendorOverrides,
   });
   priceSources = sources;
-  if (data?.depth) ctx.depth = data.depth;
-  if (ctx.depth) for (const [id, source] of Object.entries(sources)) if (source === 'scan') delete ctx.depth.items[id];
+  if (data?.depth) ctx.depth = { ...data.depth, items: { ...data.depth.items } };
   const gameScan = ownerUser ? libro.escaneo : null;
-  const scanTimes = Object.fromEntries(Object.entries(activeScan().items ?? {}).map(([id, item]) => [id, item.time]));
-  const applied = applyLibroScan(ctx, gameScan, data?.updated ?? 0, Date.now() / 1000, scanTimes);
+  const now = Date.now() / 1000;
+  const applied = applyLibroScan(ctx, gameScan, data?.updated ?? 0, now);
   if (gameScan && applied.count) for (const [id, item] of Object.entries(gameScan.items)) {
-    if (item.t >= Math.max(data?.updated ?? 0, scanTimes[id] ?? 0) && item.t <= Date.now() / 1000 && Date.now() / 1000 - item.t < 6 * 3600 && item.min > 0) priceSources[id] = 'scan';
+    if (item.t >= (data?.updated ?? 0) && item.t <= now && now - item.t < 6 * 3600 && item.min > 0) priceSources[id] = 'scan';
   }
   return applied.ctx;
-}
-
-/** The scan realm matching the chosen house, its candidates and its prices. */
-function activeScan(): { key: string | null; candidates: string[]; items: StoredScan['realms'][number]['items'] | null } {
-  if (!scan) return { key: null, candidates: [], items: null };
-  const { key, candidates } = pickRealm(scan.realms.map((r) => r.key), state.faction, scan.chosen);
-  return { key, candidates, items: scan.realms.find((r) => r.key === key)?.items ?? null };
 }
 
 /**
@@ -219,10 +205,16 @@ function sourceTag(id: number, outlier = false): string {
     return trend ? `<span class="src" title="Precio habitual: mediana de ${trend[5]} lecturas desde ${timeLocal(trend[6])}">Habitual</span>` : '';
   }
   const src = priceSources[id];
-  const scanItem = activeScan().items?.[String(id)];
   const gameItem = ownerUser ? libro.escaneo?.items[String(id)] : undefined;
-  const time = src === 'scan' ? Math.max(gameItem?.t ?? 0, scanItem?.time ?? 0) : data?.updated ?? 0;
+  const time = src === 'scan' ? gameItem?.t ?? 0 : data?.updated ?? 0;
   return `<span class="src" title="Precio del ${src === 'scan' ? 'escaneo del juego' : 'snapshot de Blizzard'}: ${time ? timeLocal(time) : 'hora desconocida'}">${src === 'scan' ? 'Escaneo' : 'Blizzard'}</span>`;
+}
+
+function depthSource(id: number, blizzardAt: number): string {
+  const isLibro = priceSources[id] === 'scan';
+  const readAt = isLibro ? libro.escaneo?.items[String(id)]?.t ?? 0 : blizzardAt;
+  const source = isLibro ? 'escaneo del Libro de Subasta' : 'foto de Blizzard';
+  return `${source}${readAt ? ` de las ${timeUtc(readAt)}` : ''}`;
 }
 
 function plan(): Map<number, number> {
@@ -395,7 +387,6 @@ function renderFileStatus(): string {
   ].filter(Boolean);
   const details = [
     fromFile ? `Recetas de CraftProfit.lua (${state.character})` : 'Lista inicial de recetas: entra con 🔑 para usar las que sube tu PC',
-    scan ? `Escaneo de Auctionator del ${fileTime(scan.fileTime * 1000)}` : '',
   ].filter(Boolean);
   return `<p class="file-status" title="${esc(details.join('\n'))}">${parts.join('')}</p>`;
 }
@@ -416,26 +407,11 @@ function renderSource(): void {
     return;
   }
   const faction = { alliance: 'Alianza', horde: 'Horda', neutral: 'Blackwater' }[data.faction];
-  el.title = `Precios: foto de Blizzard ${data.updated ? timeLocal(data.updated) : 'sin datos'}; escaneo del juego en cada objeto. Umbral Market, leído ${timeLocal(data.scanned)}, caché ${timeLocal(data.fetchedAt)} · casa ${data.house}`;
+  el.title = `Precios: escaneo del Libro de Subasta por objeto si tiene menos de 6 h y no es anterior a Blizzard; en otro caso, foto de Blizzard ${data.updated ? timeLocal(data.updated) : 'sin datos'}. Umbral Market, leído ${timeLocal(data.scanned)}, caché ${timeLocal(data.fetchedAt)} · casa ${data.house}`;
   el.innerHTML = `
     <span>🕒 <b>Foto de Blizzard ${shortUtc(data.updated)}</b></span><span class="sep"> · </span><span>${esc(data.region.toUpperCase())} ${esc(data.label)} ${faction}</span>
-    ${renderScanSource()}
-    ${ownerUser && libro.escaneo ? (() => { const n = Object.values(libro.escaneo!.items).filter(i => i.t >= data!.updated && Date.now() / 1000 - i.t < 21600).length; const mins = Math.max(0, Math.floor((Date.now() / 1000 - libro.escaneo!.t) / 60)); return n ? `<span class="sep"> · </span><span>Escaneo del juego de hace ${mins} min (${n} objetos)</span>` : ''; })() : ''}
     ${loadError ? `<span class="sep"> · </span><span class="err" title="${esc(loadError)}">⚠ datos antiguos</span>` : ''}
     <span class="sep"> · </span>${credit}`;
-}
-
-function renderScanSource(): string {
-  if (!ownerUser || !scan || !data) return '';
-  const { key, candidates } = activeScan();
-  const picker =
-    candidates.length > 1
-      ? `<select id="scanRealm" aria-label="Reino del escaneo">${key ? '' : '<option value="">Elige reino…</option>'}${candidates
-          .map((c) => `<option value="${esc(c)}" ${c === key ? 'selected' : ''}>${esc(c)}</option>`)
-          .join('')}</select>`
-      : '';
-  const none = candidates.length === 0 ? ' <span class="err">sin precios legibles</span>' : '';
-  return `<span class="sep"> · </span><span class="scan-line">Tu escaneo <b>${esc(fileTime(scan.fileTime * 1000))}</b>${none} ${picker}<button id="scanClear" class="link" type="button" title="Quitar escaneo" aria-label="Quitar escaneo">✕</button></span>`;
 }
 
 // ---------------------------------------------------------------- render: table
@@ -625,7 +601,7 @@ function wallHtml(r: RecipeRow): string {
   if (!depth) return '';
   const wall = wallUnits(depth.items[String(r.product)]);
   const crowded = r.soldPerDay !== null && wall > Math.max(1, r.soldPerDay);
-  const title = `${num(wall)} unidades a la venta hasta un 5 % por encima del precio más barato (subasta de Blizzard de las ${timeUtc(depth.at)}). ${r.soldPerDay === null ? 'Ventas/día: sin datos fiables todavía.' : crowded ? 'Son más de las que se venden en un día: tardarás en vender o tendrás que bajar el precio.' : 'Se venden en menos de un día.'}`;
+  const title = `${num(wall)} unidades a la venta hasta un 5 % por encima del precio más barato (${depthSource(r.product, depth.at)}). ${r.soldPerDay === null ? 'Ventas/día: sin datos fiables todavía.' : crowded ? 'Son más de las que se venden en un día: tardarás en vender o tendrás que bajar el precio.' : 'Se venden en menos de un día.'}`;
   return `<small class="wall ${crowded ? 'crowded' : ''}" title="${esc(title)}">${num(wall)} u. a ≤ +5 %</small>`;
 }
 
@@ -803,7 +779,7 @@ function renderShopping(): void {
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
           <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted">${moneyHtml(i.unit?.price)}/u${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (subasta de Blizzard de las ${timeUtc(i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''} ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
+          <div class="muted">${moneyHtml(i.unit?.price)}/u${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''} ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
         </div>
         <div class="ing-cost">${moneyHtml(i.cost)}</div>
       </div>`;
@@ -823,21 +799,8 @@ function renderShopping(): void {
       <div><span>Ingresos tras comisión</span><b>${moneyHtml(t.revenue)}</b></div>
       <div><span>Beneficio</span><b class="${t.profit >= 0 ? 'pos' : 'neg'}">${moneyHtml(t.profit)}</b></div>
     </div>
-    <div class="actions">
-      <button id="copyAuctionator" class="btn btn-gold" type="button">📋 Copiar para Auctionator</button>
-      <span id="copyStatus" class="muted" role="status"></span>
-    </div>
     <div class="cards ings">${ovenIng}${ingCards}</div>
-    <p class="credit-line">Precios: escaneo del juego / foto de Blizzard (${data.updated ? timeLocal(data.updated) : 'sin datos'}) · <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Umbral Market</a></p>`;
-}
-
-function auctionatorText(): string {
-  if (!lastList) return '';
-  const items = lastList.ingredients
-    .filter((i) => i.buy > 0 && i.unit?.where === 'ah')
-    .map((i) => ({ name: nameOf(i.id).es, quantity: i.buy }));
-  if (lastList.ovens.buy > 0) items.push({ name: nameOf(OVEN_ITEM_ID).es, quantity: lastList.ovens.buy });
-  return auctionatorList(items);
+    <p class="credit-line">Precios: escaneo del Libro de Subasta / foto de Blizzard (${data.updated ? timeLocal(data.updated) : 'sin datos'}) · <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Umbral Market</a></p>`;
 }
 
 // ---------------------------------------------------------------- render all
@@ -1304,7 +1267,7 @@ let settingsAt = 0;
 let pushedSettings = '';
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 function currentSettings(): string {
-  return JSON.stringify(settingsFromState(state, scan?.chosen ?? null));
+  return JSON.stringify(settingsFromState(state, null));
 }
 
 /** Saves the planner settings on the server (debounced) so every device uses the same ones. */
@@ -1327,7 +1290,7 @@ function scheduleSettingsPush(): void {
   }, 800);
 }
 
-/** New data from the PC: recipes, scan and Libro de Subasta. */
+/** New data from the PC: recipes and Libro de Subasta. */
 function applySynced(d: SyncedData): void {
   synced = d;
   let houseChanged = false;
@@ -1339,15 +1302,6 @@ function applySynced(d: SyncedData): void {
   for (const [pj, r] of Object.entries(d.recipes)) state.known[pj] = r.known;
   if (!d.settings?.character && (state.character === DEFAULT_CHARACTER || !d.recipes[state.character])) {
     state.character = latestCharacter(d) ?? state.character;
-  }
-  if (d.scan) {
-    scan = {
-      fileTime: d.scan.fileTime,
-      realms: d.scan.realms,
-      unreadable: d.scan.unreadable,
-      chosen: d.settings?.scanRealm ?? scan?.chosen ?? null,
-    };
-    saveScan(scan);
   }
   if (d.libro) {
     libro = mergeLibro(libro, d.libro.libro).libro;
@@ -1397,7 +1351,6 @@ function renderAccount(): void {
     parts.push(
       '<span>Sincronizado:</span>',
       at('recetas', latestRecipes || undefined),
-      at('escaneo', synced.scan?.syncedAt),
       at('libro', synced.libro?.syncedAt)
     );
     const warn = staleWarning(synced, Math.floor(Date.now() / 1000));
@@ -1554,21 +1507,6 @@ function bind(): void {
     true
   );
 
-  $('#source').addEventListener('click', (e) => {
-    if ((e.target as HTMLElement).id !== 'scanClear') return;
-    scan = null;
-    saveScan(null);
-    renderAll();
-  });
-  $('#source').addEventListener('change', (e) => {
-    const t = e.target as HTMLSelectElement;
-    if (t.id !== 'scanRealm' || !scan) return;
-    scan.chosen = t.value || null;
-    saveScan(scan);
-    scheduleSettingsPush();
-    renderAll();
-  });
-
   window.addEventListener('hashchange', () => {
     tab = tabFromHash();
     renderTabs();
@@ -1662,22 +1600,9 @@ function bind(): void {
     renderShopping();
   });
 
-  $('#shopping').addEventListener('click', async (e) => {
+  $('#shopping').addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.id === 'copyAuctionator') {
-      const text = auctionatorText();
-      const status = $('#copyStatus');
-      if (!text.includes('^')) {
-        status.textContent = 'No hay nada que comprar en la subasta.';
-        return;
-      }
-      try {
-        await navigator.clipboard.writeText(text);
-        status.textContent = '¡Copiado! En Auctionator: Comprar › Importar.';
-      } catch {
-        window.prompt('Copia este texto para Auctionator:', text);
-      }
-    } else if (t.classList.contains('vendor-edit')) {
+    if (t.classList.contains('vendor-edit')) {
       const id = t.dataset.id as string;
       const current = state.vendorOverrides[id];
       const answer = window.prompt(

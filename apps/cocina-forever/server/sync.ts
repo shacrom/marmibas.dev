@@ -4,9 +4,8 @@
  */
 import { gunzipSync } from 'node:zlib';
 import { emptyLibro, libroSize, LIST_NAMES, mergeLibro, parseLibro, type ListName } from '../src/core/libro.js';
-import { cookingIds, cookingProducts } from '../src/core/plan.js';
+import { cookingProducts } from '../src/core/plan.js';
 import { parseCraftProfit } from '../src/core/savedvars.js';
-import { binaryString, parseAuctionator } from '../src/core/scan.js';
 import type { Recipe, StaticData } from '../src/core/types.js';
 import type { SyncedState } from './store.js';
 
@@ -32,7 +31,7 @@ export interface UploadBody {
   v: 1;
   /** Name of the uploading PC, for the status line. */
   host: string;
-  /** Auctionator's SCAN_DAY_0 in the PC's time zone (local 2020-01-01 00:00), unix seconds. */
+  /** Legacy protocol field: local 2020-01-01 00:00 on the PC, unix seconds. */
   day0: number;
   files: UploadFile[];
 }
@@ -137,7 +136,6 @@ const LIST_LABEL: Record<ListName, string> = {
 /** Applies every file of an upload to `state` (mutated). Older files never replace newer ones. */
 export function applyUpload(state: SyncedState, body: UploadBody, deps: ApplyDeps): FileResult[] {
   const results: FileResult[] = [];
-  const ids = cookingIds(deps.recipes, deps.staticData);
   const products = cookingProducts(deps.recipes, deps.staticData);
   for (const file of body.files) {
     const bytes = Buffer.from(file.data, 'base64');
@@ -155,14 +153,7 @@ export function applyUpload(state: SyncedState, body: UploadBody, deps: ApplyDep
         state.recipes[character] = { account: file.account, realm: file.realm ?? '', mtime: file.mtime, syncedAt: deps.now, known };
         results.push({ kind: file.kind, character, status: 'updated', detail: `${known.length} recetas de cocina` });
       } else if (file.kind === 'auctionator') {
-        if (state.scan && state.scan.fileTime > file.mtime) {
-          results.push({ kind: file.kind, status: 'older', detail: 'ya hay un escaneo más reciente' });
-          continue;
-        }
-        const parsed = parseAuctionator(binaryString(bytes), { fileTime: file.mtime, day0: body.day0, keep: (id) => ids.has(id) });
-        state.scan = { fileTime: parsed.fileTime, syncedAt: deps.now, realms: parsed.realms, unreadable: parsed.unreadable };
-        const counts = parsed.realms.map((r) => `${r.key}: ${Object.keys(r.items).length}`).join(', ');
-        results.push({ kind: file.kind, status: 'updated', detail: `precios de cocina (${counts || 'ningún reino legible'})` });
+        results.push({ kind: file.kind, status: 'updated', detail: 'archivo ignorado (cliente antiguo)' });
       } else {
         const incoming = parseLibro(bytes.toString('utf8'));
         const stored = state.libro?.libro ?? emptyLibro();

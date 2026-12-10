@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { gzipSync } from 'node:zlib';
 import { describe, expect, it, vi } from 'vitest';
 import {
   appendReadings,
@@ -8,15 +6,12 @@ import {
   historyPath,
   recordHistory,
   recordReadings,
-  scanReadings,
   blizzardReading,
   type DayStore,
   type HistoryDay,
   type Reading,
 } from '../server/history.js';
-import { defaultDeps, syncUpload } from '../server/routes.js';
-import { memoryDoc, memoryStore, StoreConflict, type DocStore } from '../server/store.js';
-import { hashPassword } from '../server/auth.js';
+import { memoryDoc, StoreConflict, type DocStore } from '../server/store.js';
 
 const T = Date.UTC(2026, 11, 8, 10) / 1000;
 
@@ -59,19 +54,6 @@ describe('history format', () => {
     expect(reading.items['12']).toEqual([100, 100, 133]);
   });
 
-  it('scan readings are one per realm with items, marked source "scan"', () => {
-    const readings = scanReadings(
-      [
-        { key: 'Soulseeker Alliance', latestDay: 1, items: { '2680': { price: 99, time: T, qty: 3 }, '2672': { price: 5, time: T } } },
-        { key: 'Empty', latestDay: null, items: {} },
-      ],
-      T,
-      T + 5
-    );
-    expect(readings).toEqual([
-      { source: 'scan', realm: 'Soulseeker Alliance', updated: T, at: T + 5, items: { '2680': [99, 3], '2672': [5, null] } },
-    ]);
-  });
 });
 
 describe('appendReadings', () => {
@@ -118,56 +100,6 @@ describe('recordReadings', () => {
     });
     await expect(recordHistory([blizzard(1, T)], broken, 0)).resolves.toBeNull();
     expect(error).toHaveBeenCalled();
-    error.mockRestore();
-  });
-});
-
-describe('POST /api/sync appends the scan to the history', () => {
-  const TOKEN = 'k'.repeat(43);
-  const NOW = 1_800_000_000;
-  const env = {
-    user: 'owner',
-    passwordHash: hashPassword('una-clave-larga', Buffer.alloc(16, 1), { N: 2 ** 14, r: 8, p: 1 }),
-    sessionSecret: 'z'.repeat(40),
-    syncToken: TOKEN,
-  };
-  const scanFile = (mtime: number) => ({
-    kind: 'auctionator',
-    account: 'ACC',
-    mtime,
-    data: readFileSync(new URL('./fixtures/Auctionator.lua', import.meta.url)).toString('base64'),
-  });
-  const upload = (mtime: number) =>
-    new Request('https://wow.test/api/sync', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/gzip' },
-      body: gzipSync(JSON.stringify({ v: 1, host: 'mac', day0: Date.UTC(2020, 0, 1) / 1000, files: [scanFile(mtime)] })),
-    });
-
-  it('a newer scan is recorded once; an older one is not; a history failure does not break sync', async () => {
-    const { store, docs } = memoryDays();
-    const state = memoryStore();
-    const d = defaultDeps({ env: () => env, store: () => state, now: () => NOW, history: (r) => recordHistory(r, store, 0) });
-    expect((await syncUpload(upload(NOW - 10), d)).status).toBe(200);
-    expect((await syncUpload(upload(NOW - 10), d)).status).toBe(200);
-    expect((await syncUpload(upload(NOW - 1000), d)).status).toBe(200);
-    const readings = [...docs.values()].length ? (await [...docs.values()][0]!.read()).state.readings : [];
-    expect(readings.length).toBeGreaterThan(0);
-    expect(readings.every((r) => r.source === 'scan' && r.updated === NOW - 10)).toBe(true);
-    expect(new Set(readings.map((r) => (r.source === 'scan' ? r.realm : ''))).size).toBe(readings.length);
-
-    const failing = defaultDeps({
-      env: () => env,
-      store: () => memoryStore(),
-      now: () => NOW,
-      history: async () => {
-        throw new Error('blob down');
-      },
-    });
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const res = await syncUpload(upload(NOW - 10), failing);
-    expect(res.status).toBe(200);
-    expect(((await res.json()) as { ok: boolean }).ok).toBe(true);
     error.mockRestore();
   });
 });

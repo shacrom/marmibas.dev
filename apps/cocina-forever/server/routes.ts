@@ -27,7 +27,7 @@ import {
 } from './auth.js';
 import { BodyTooLarge, clientIp, error, json, mediaType, readBody } from './http.js';
 import { clearAttempts, emptyLimits, reserveAttempt, type LimitStore } from './ratelimit.js';
-import { dayOf, scanReadings, type Reading } from './history.js';
+import { dayOf, type Reading } from './history.js';
 import type { SalesStores } from './sales.js';
 import type { DataQuery } from './umbral.js';
 import { parseSettings, SettingsError } from './settings.js';
@@ -119,17 +119,9 @@ export async function syncUpload(request: Request, deps: Deps): Promise<Response
     } catch {
       // Umbral unavailable: the static data still lists every cooking item.
     }
-    const { state, result } = await updateState(deps.store(), (state) =>
+    const { result } = await updateState(deps.store(), (state) =>
       applyUpload(state, body, { recipes, staticData: deps.staticData, now })
     );
-    const scan = state.scan;
-    if (scan && result.some((r) => r.kind === 'auctionator' && r.status === 'updated')) {
-      try {
-        await deps.history(scanReadings(scan.realms, scan.fileTime, now));
-      } catch (err) {
-        console.error('sync history', err instanceof Error ? err.message : err);
-      }
-    }
     return json({ ok: result.every((r) => r.status !== 'error'), files: result, at: now });
   } catch (err) {
     return failure(err, 'sync');
@@ -205,7 +197,6 @@ export function pageData(state: SyncedState) {
   return {
     lastUpload: state.lastUpload,
     recipes: state.recipes,
-    scan: state.scan,
     libro: state.libro,
     settings: state.settings,
     settingsAt: state.settingsAt,

@@ -2,7 +2,7 @@
  * Cocina Forever sync client: finds the addon SavedVariables files in the WoW `WTF` folder and
  * uploads the changed ones (gzip) to the server. No dependencies; Node 18+ on macOS and Windows.
  *
- * Layout: WTF/Account/<account>/SavedVariables/{Auctionator,LibroDeSubasta}.lua
+ * Layout: WTF/Account/<account>/SavedVariables/LibroDeSubasta.lua
  *         WTF/Account/<account>/<realm>/<character>/SavedVariables/CraftProfit.lua
  */
 import { readdir, readFile, stat, writeFile, mkdir, rename } from 'node:fs/promises';
@@ -81,7 +81,7 @@ export async function accountRoot(path) {
 
 /**
  * Every syncable file: `{ kind, account, realm?, character?, path }`.
- * kind: 'auctionator' | 'libro' | 'craftprofit'.
+ * kind: 'libro' | 'craftprofit'.
  */
 export async function discoverFiles(wtfPath) {
   const root = await accountRoot(wtfPath);
@@ -93,10 +93,7 @@ export async function discoverFiles(wtfPath) {
     const saved = findDir(children, 'SavedVariables');
     if (saved) {
       const files = await entries(join(accountDir, saved.name));
-      for (const [kind, name] of [
-        ['auctionator', 'Auctionator.lua'],
-        ['libro', 'LibroDeSubasta.lua'],
-      ]) {
+      for (const [kind, name] of [['libro', 'LibroDeSubasta.lua']]) {
         const f = findFile(files, name);
         if (f) found.push({ kind, account: account.name, path: join(accountDir, saved.name, f.name) });
       }
@@ -124,7 +121,7 @@ export async function discoverFiles(wtfPath) {
   return found;
 }
 
-/** Auctionator's SCAN_DAY_0 on this PC: local 2020-01-01 00:00. */
+/** Legacy protocol field: local 2020-01-01 00:00 on this PC. */
 export function localDay0() {
   return new Date(2020, 0, 1, 0, 0, 0).getTime() / 1000;
 }
@@ -260,7 +257,7 @@ export function isSyncedPath(relative) {
   const name = parts.at(-1)?.toLowerCase();
   const inSaved = parts.at(-2)?.toLowerCase() === 'savedvariables';
   if (!inSaved) return false;
-  if (parts.length === 3) return name === 'auctionator.lua' || name === 'librodesubasta.lua';
+  if (parts.length === 3) return name === 'librodesubasta.lua';
   if (parts.length === 5) return name === 'craftprofit.lua';
   return false;
 }

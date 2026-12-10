@@ -75,7 +75,7 @@ async function setup(opts) {
   if (opts.token) console.warn('Aviso: --token queda en el historial; mejor COCINA_SYNC_TOKEN o la pregunta oculta.');
   const token = opts.token ?? process.env.COCINA_SYNC_TOKEN ?? current.token ?? (await ask('Token de sincronización (no se muestra): ', true));
   const files = await discoverFiles(wtf);
-  if (files.length === 0) throw new Error(`No encuentro Auctionator.lua, LibroDeSubasta.lua ni CraftProfit.lua en ${wtf}`);
+  if (files.length === 0) throw new Error(`No encuentro LibroDeSubasta.lua ni CraftProfit.lua en ${wtf}`);
   await writeJson(join(dir, 'config.json'), { wtf, server, token });
   log(`Configurado: ${files.length} archivos en ${wtf} → ${server}`);
 }

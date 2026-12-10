@@ -25,7 +25,6 @@ function write(rel: string, text: string, mtime = 1_800_000_000) {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'cocina-sync-'));
-  write('WTF/Account/ACC/SavedVariables/Auctionator.lua', 'AUCTIONATOR_PRICE_DATABASE = {}');
   write('WTF/Account/ACC/SavedVariables/LibroDeSubasta.lua', 'LibroDeSubastaDB = {}');
   write('WTF/Account/ACC/SavedVariables/Other.lua', 'x = 1');
   write('WTF/Account/ACC/Reino/Ana/SavedVariables/CraftProfit.lua', 'CraftProfitCharDB = {}');
@@ -40,7 +39,6 @@ describe('file discovery', () => {
     for (const start of [root, join(root, 'WTF'), join(root, 'WTF/Account')]) {
       const files = await discoverFiles(start);
       expect(files.map((f: { kind: string; character?: string }) => `${f.kind}:${f.character ?? ''}`).sort()).toEqual([
-        'auctionator:',
         'craftprofit:Ana',
         'craftprofit:Bea',
         'libro:',
@@ -61,11 +59,11 @@ describe('file discovery', () => {
     expect(await changedFiles(files, state)).toHaveLength(0);
     utimesSync(libro.path, 1_800_000_100, 1_800_000_100);
     expect((await changedFiles(files, state)).map((f: { kind: string }) => f.kind)).toEqual(['libro']);
-    expect(await changedFiles(files, state, true)).toHaveLength(4);
+    expect(await changedFiles(files, state, true)).toHaveLength(3);
   });
 
   it('matches only the synced paths for the watcher', () => {
-    expect(isSyncedPath('ACC/SavedVariables/Auctionator.lua')).toBe(true);
+    expect(isSyncedPath('ACC/SavedVariables/Auctionator.lua')).toBe(false);
     expect(isSyncedPath('ACC\\SavedVariables\\LibroDeSubasta.lua')).toBe(true);
     expect(isSyncedPath('ACC/Reino/Ana/SavedVariables/CraftProfit.lua')).toBe(true);
     expect(isSyncedPath('ACC/Reino/Ana/SavedVariables/Auctionator.lua')).toBe(false);
@@ -91,7 +89,7 @@ describe('upload bodies', () => {
   it('splits into several requests when one would be too large', async () => {
     const files = await changedFiles(await discoverFiles(root), { files: {} });
     const bodies = await buildBodies(files, { host: 'mac', day0: 0, max: 50 });
-    expect(bodies).toHaveLength(4);
+    expect(bodies).toHaveLength(3);
   });
 });
 
@@ -106,7 +104,7 @@ describe('syncOnce', () => {
     };
     const config = { wtf: root, server: 'https://wow.test', token: 'tok' };
     const first = await syncOnce({ config, dir, fetchImpl });
-    expect(first.uploaded).toBe(4);
+    expect(first.uploaded).toBe(3);
     expect(calls[0]).toEqual({ url: 'https://wow.test/api/sync', auth: 'Bearer tok', type: 'application/gzip' });
     const second = await syncOnce({ config, dir, fetchImpl });
     expect(second.uploaded).toBe(0);
@@ -123,7 +121,7 @@ describe('syncOnce', () => {
       const n = JSON.parse(gunzipSync(init.body).toString()).files.length;
       return new Response(JSON.stringify({ files: Array.from({ length: n }, () => ({ status: 'updated', detail: 'ok' })) }));
     };
-    expect((await syncOnce({ config, dir, fetchImpl: ok })).uploaded).toBe(4);
+    expect((await syncOnce({ config, dir, fetchImpl: ok })).uploaded).toBe(3);
   });
 });
 

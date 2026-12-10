@@ -6,9 +6,10 @@ visual shopping list. Served at **https://wow.marmibas.dev** as its own Vercel p
 
 ## How prices stay fresh
 
-- Current minimum and available units come from the newest per-item reading: the owner's game scan
-  or our hourly Blizzard auction snapshot. Equal timestamps favor the game scan. Anonymous visitors
-  use Blizzard snapshots; the private owner page can overlay the synced scan.
+- Prices come from the owner's in-game Libro de Subasta scan when that item's reading is less than
+  six hours old and at least as new as the Blizzard snapshot; otherwise they come from the hourly
+  Blizzard snapshot. Depth always comes from the same source as that item's price. Anonymous
+  visitors use Blizzard snapshots; the private owner page can use the synced Libro scan.
 - [Umbral Market](https://umbralmarket.com/forever) continues to provide recipes, house ids and
   item names/icons. Its sold-per-day (`spd`) is no longer parsed or included in the payload. No
   market sales/day figure is currently available; sales-dependent advice is shown as unknown.
@@ -19,8 +20,8 @@ visual shopping list. Served at **https://wow.marmibas.dev** as its own Vercel p
 - Sets are resolved by `ruleset` (`pvp`, `normal`, `rp`, `rppvp`), never by letter.
 - `/api/data` serves the page from the server cache (instance memory + Vercel Runtime
   Cache). Other houses chosen in the UI are fetched on first use with the same rule.
-- The page polls `/api/data` every 5 minutes and shows the Blizzard snapshot time, per-item game
-  scan times where applicable, and the Umbral item-data credit.
+- The page polls `/api/data` every 5 minutes and shows per-item source tags (`Escaneo` or
+  `Blizzard`) and the Umbral item-data credit.
 - Only cooking items are kept; the page shows computed results, never a raw price dump.
 
 ## Static data (`src/data/static-data.ts`)
@@ -31,73 +32,12 @@ and the Iron Oven station from wow.gg. The server resolves any id missing from i
 
 ## Player files
 
-Player files (`CraftProfit.lua`, `Auctionator.lua`, `LibroDeSubasta.lua`) reach the page only
+Player files (`CraftProfit.lua`, `LibroDeSubasta.lua`) reach the page only
 through the server sync (see «Server sync»): the sync client uploads them after a `/reload`, and
 the logged-in page polls `/api/sync` and applies them. There is no manual file loading, folder
 access or drag-and-drop. Known recipes are kept in `localStorage`. The shopping list always shows
 the full quantity to buy; bag contents are not read. Older versions kept a WoW folder handle in
 IndexedDB (key `wtf`); the page deletes it on start.
-
-## Auctionator scan prices
-
-Flow: AH → Auctionator scan → `/reload` → the sync client uploads `Auctionator.lua` → the page
-updates by itself. The server keeps only the cooking item ids; the page stores them in
-`localStorage` (`cocina-forever:scan`).
-
-- Realm: Auctionator keys its prices by `"<Realm> <Alliance|Horde>"`. The key of the chosen
-  house's faction is used; when several match (or for the neutral Blackwater house, which
-  Auctionator does not tell apart) a small selector appears and the choice is remembered.
-- Per item, the newest scan or Blizzard snapshot provides both the minimum buyout and listed
-  quantity. A tie favors the scan. No sales/day estimate is included; outlier detection uses the
-  median of our own Blizzard price history when enough readings exist.
-- Scan time: the file's `lastModified` (the `/reload`). Per item: the fork's `s` timestamp if
-  present; else the file time when the item's latest history day is the file's day; else the
-  end of that older day.
-- The price line shows `Tu escaneo HH:MM` and a **✕** (Quitar escaneo); the table and shopping list label current auction prices `Escaneo` or `Blizzard` and show
-  the reading time.
-
-### File format
-
-Taken from Auctionator's source as forked for WoW Forever:
-[fiote/AuctionatorForever@f230af8](https://github.com/fiote/AuctionatorForever/tree/f230af8a9de5e8383fd83cbfb129067ae9a508fe)
-(`Source/Variables/Main.lua`, `Source/Database/Mixin.lua`, `Source_LegacyAH/Variables/Main.lua`,
-`Source/Utilities/DBKeyFromLink.lua`). The upstream repository is no longer public on GitHub.
-
-```lua
-AUCTIONATOR_PRICE_DATABASE = {
-  ["__dbversion"] = 8,
-  ["Soulseeker Alliance"] = {        -- GetRealmName() .. " " .. UnitFactionGroup("player")
-    ["2680"] = {                     -- plain item id; gear "g:…"/"gr:…" and pets "p:…" are skipped
-      ["m"] = 150,                   -- latest minimum buyout, copper
-      ["s"] = 1796760000,            -- fork only: unix time of that price
-      ["h"] = { ["2533"] = 180 },    -- highest low price per day
-      ["l"] = { ["2533"] = 150 },    -- lowest low price per day (only when different)
-      ["a"] = { ["2533"] = 35 },     -- most units seen per day
-    },
-    ["version"] = 2,
-  },
-  ["Soulseeker Horde"] = "<CBOR>",   -- realms not in use are serialized with CBOR
-}
-```
-
-Day keys are `floor((time() - SCAN_DAY_0) / 86400)` with `SCAN_DAY_0` = local 2020-01-01 00:00.
-On clients with `C_EncodingUtil` even the current realm is written as CBOR at logout, so the file
-is read as bytes and CBOR strings are decoded (`src/core/scan.ts`).
-
-Verified with a real WoW Forever file written by the official Auctionator (version 359,
-`Source/Variables/Main.lua`): the client has `C_EncodingUtil`, and on logout every realm,
-the current one included, is saved in parts of up to 10000 items, which are merged on read:
-
-```lua
-["PvP Alliance"] = {
-  "<CBOR map: item key -> { a, h, l, m }>",   -- binary escaped as \r, \n, \000, \\, \"
-  "<CBOR map>",
-  ["serialized"] = true,
-},
-```
-
-Fixtures: `tests/fixtures/Auctionator.lua` (fork layout) and `tests/fixtures/AuctionatorOfficial.lua`
-(trimmed from the real file: a few cooking items in two CBOR parts).
 
 ## Libro de Subasta (real profit)
 
@@ -128,7 +68,7 @@ on the first visit; closing it stores `cocina-forever:tutorial-seen` in `localSt
 
 ## Header and controls
 
-- One price line: Blizzard snapshot time, house and Umbral item-data credit; its read/cache times and house id are in the tooltip. Scan prices show their item reading times.
+- One price line: Blizzard snapshot time, house and Umbral item-data credit. Per-item tags identify whether prices come from a recent Libro scan or Blizzard.
 - Main row: Personaje, one **Subasta** selector (region · realms · faction with its fee),
   the two filters (with **Ver todo**, shown while a filter is on, to turn both off; the sort is kept),
   **✨ Sugerir** and **Vaciar**.
@@ -150,11 +90,7 @@ The PC client (`sync/`) uploads the addon files whenever the game writes them; t
 on the page to use them. Without logging in the page works exactly as before (local files only).
 
 - `POST /api/sync` (`Authorization: Bearer $COCINA_SYNC_TOKEN`, `application/gzip` JSON, ≤ 4 MB,
-  unknown fields rejected): parses the files server-side with the page's own readers
-  (`server/sync.ts`) and keeps only known cooking recipes per character, the Auctionator scan
-  reduced to cooking item ids, and the merged Libro de Subasta history (same entry `uid` = same
-  entry, else the composite key; an emptied file never removes anything). Raw files are not kept.
-  An older file never replaces a newer one.
+  unknown fields rejected): reads the files server-side with the page's readers and keeps known cooking recipes per character, while merging Libro de Subasta history (same entry `uid` = same entry, else the composite key; an emptied file never removes anything). Raw files are not kept. An older file never replaces a newer one.
 - `GET /api/addon` (same Bearer token, `Cache-Control: no-store`): the page's calculation for the
   owner's house, settings and synced recipes (`server/addon.ts`: items with current minimum,
   vendor price and usual-price summary; every recipe with cost, sale price, break-even, profit,
@@ -171,13 +107,7 @@ on the page to use them. Without logging in the page works exactly as before (lo
   after a fixed time (Umbral `/houses` and `/recipes` 20 s, `/items` 60 s; Blizzard token 20 s,
   auctions 60 s), so a hung upstream fails fast and is logged (or the cached copy is served) and
   the next cron retries, instead of holding `/api/refresh` until the 300 s function limit.
-- Price history (`server/history.ts`): one private Blob document per UTC day
-  (`history/YYYY-MM-DD.json`, `{ version: 1, day, readings: [...] }`). A new Blizzard snapshot
-  records each item's minimum and total units; `/api/sync` records the owner's Auctionator scan
-  readings. Trends use the matching house's Blizzard history, summarized as median, quartiles and
-  extremes; Umbral price fields are never recorded. Appends use ETag compare-and-swap and skip
-  duplicate house snapshots or realm scans. A history failure is only logged.
-- Login (`server/auth.ts`): one user, `COCINA_USER` + `COCINA_PASSWORD_HASH` (scrypt), compared in
+- Price history (`server/history.ts`): one private Blob document per UTC day (`history/YYYY-MM-DD.json`, `{ version: 1, day, readings: [...] }`). A new Blizzard snapshot records each item\x27s minimum and total units. Trends use the matching house\x27s Blizzard history, summarized as median, quartiles and extremes; Umbral price fields are never recorded. Appends use ETag compare-and-swap and skip duplicate house snapshots. A history failure is only logged.`n- Login (`server/auth.ts`): one user, `COCINA_USER` + `COCINA_PASSWORD_HASH` (scrypt), compared in
   constant time; signed `cf_session` cookie (httpOnly, Secure, SameSite=Lax, 30 days) keyed with
   `COCINA_SESSION_SECRET` and the password hash, so changing the password logs everyone out.
   Rate limit per IP, shared by every function instance (`server/ratelimit.ts`): each attempt is
@@ -194,10 +124,10 @@ on the page to use them. Without logging in the page works exactly as before (lo
   owner's real sales from the Libro (`src/core/salescheck.ts`): per-dish rates and hour counts
   only, shown in 📊 Estadísticas → «Ventas/día: contraste». The comparison is against the owner's real sales only.
 - Page (`src/ui/account.ts`): **🔑 Entrar**; once logged in it polls `/api/me/data` every 30 s and on
-  focus, shows `Sincronizado: recetas HH:MM · escaneo HH:MM · libro HH:MM`, and when the PC brings
+  focus, shows the sync times for recipes and Libro, and when the PC brings
   new data it rebuilds the plan with ✨ Sugerir's logic (`Plan actualizado HH:MM (datos de tu PC
   HH:MM)`); manual «Hacer» edits stay until the next upload. Settings (house, character,
-  share, caps, oven, budget, scan realm, vendor prices) are saved on the server. **🔄 Sincronizar**
+  share, caps, oven, budget, vendor prices) are saved on the server. **🔄 Sincronizar**
   re-reads the server; a warning shows when the PC never uploaded or has been silent for a day.
 
 ## Own sales estimate (`src/core/sales.ts`, `server/sales.ts`, `server/blizzard.ts`)
@@ -277,9 +207,8 @@ ventana). Registro: `%USERPROFILE%\.cocina-forever\sync.log`. Quitarlo: `-Uninst
 
 ### 3. Qué pasa al jugar
 
-1. Escaneas la subasta con Auctionator, cocinas, vendes…
-2. Escribes **/reload** o sales del juego: WoW guarda `Auctionator.lua`, `LibroDeSubasta.lua` y
-   `CraftProfit.lua`.
+1. Escaneas la subasta con **Libro de Subasta**, cocinas y vendes.
+2. Escribes **/reload** o sales del juego: WoW guarda `LibroDeSubasta.lua` y `CraftProfit.lua`.
 3. A los pocos segundos el sincronizador sube los que cambiaron (también revisa cada minuto).
 4. La web (con sesión iniciada) lo recoge en menos de 30 s, rehace el plan y la lista de la compra.
    Pulsa **🔄 Sincronizar** si no quieres esperar.
@@ -296,7 +225,7 @@ todo), `status` (qué se subió y cuándo), `watch` (lo que ejecuta el arranque 
 ```sh
 npm install
 npm run dev        # Vite + local /api handlers against the live Umbral API
-npm test           # auth, sync API and client, Lua reader, parsers, Auctionator scan, Libro de Subasta merge and stats, charts, filters, calculations, export, refresh
+npm test           # auth, sync API and client, Lua reader, parsers, Libro scan, Libro de Subasta merge and stats, charts, filters, calculations, export, refresh
 npm run typecheck
 npm run build
 ```

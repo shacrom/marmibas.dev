@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hashPassword, type AuthEnv } from '../server/auth.js';
 import { defaultDeps, login, logout, me, meData, meSettings, syncUpload, type Deps } from '../server/routes.js';
 import { DEFAULT_OWNER_SETTINGS } from '../server/settings.js';
@@ -79,11 +79,11 @@ describe('POST /api/sync auth and validation', () => {
 });
 
 describe('POST /api/sync stores what the page needs', () => {
-  it('stores recipes per character, the cooking scan and the merged libro; raw files are not kept', async () => {
+  it('stores recipes per character and the merged libro; ignores legacy Auctionator uploads', async () => {
     const store = memoryStore();
     const body = files(
       { kind: 'craftprofit', account: 'ACC', realm: 'Reino', character: 'Ana', mtime: NOW - 50, data: b64(fixture('CraftProfit.lua')) },
-      { kind: 'auctionator', account: 'ACC', mtime: NOW - 40, data: b64(fixture('Auctionator.lua')) },
+      { kind: 'auctionator', account: 'ACC', mtime: NOW - 40, data: b64('ignored legacy payload') },
       libro(libroFile(sale('u1', NOW - 500) + sale('u2', NOW - 400)))
     );
     const res = await syncUpload(upload(body), deps(store));
@@ -93,8 +93,7 @@ describe('POST /api/sync stores what the page needs', () => {
     const { state } = await store.read();
     expect(state.recipes.Ana?.known.length).toBeGreaterThan(0);
     expect(state.recipes.Ana?.realm).toBe('Reino');
-    expect(state.scan?.fileTime).toBe(NOW - 40);
-    expect(state.scan?.realms.length).toBeGreaterThan(0);
+    expect(state.scan).toBeNull();
     expect(state.libro?.libro.ventas).toHaveLength(2);
     expect(state.lastUpload).toEqual({ at: NOW, host: 'mac' });
     expect(JSON.stringify(state)).not.toContain('AUCTIONATOR_PRICE_DATABASE');
@@ -114,14 +113,16 @@ describe('POST /api/sync stores what the page needs', () => {
     expect((await store.read()).state.libro?.libro.ventas).toHaveLength(3);
   });
 
-  it('an older scan or CraftProfit never replaces a newer one', async () => {
+  it('accepts a legacy Auctionator file but ignores it without parsing or storing it', async () => {
     const store = memoryStore();
-    const d = deps(store);
-    const scan = (mtime: number) => ({ kind: 'auctionator', account: 'ACC', mtime, data: b64(fixture('Auctionator.lua')) });
-    await syncUpload(upload(files(scan(NOW - 10))), d);
-    const res = await syncUpload(upload(files(scan(NOW - 1000))), d);
-    expect(((await res.json()) as { files: { status: string }[] }).files[0]?.status).toBe('older');
-    expect((await store.read()).state.scan?.fileTime).toBe(NOW - 10);
+    const history = vi.fn(async () => null);
+    const d = deps(store, { history });
+    const scan = { kind: 'auctionator', account: 'ACC', mtime: NOW - 10, data: b64('not valid Lua and must not be parsed') };
+    const res = await syncUpload(upload(files(scan)), d);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { files: { status: string; detail: string }[] }).files[0]).toMatchObject({ status: 'updated', detail: 'archivo ignorado (cliente antiguo)' });
+    expect((await store.read()).state.scan).toBeNull();
+    expect(history).not.toHaveBeenCalled();
   });
 
   it('reports a broken file without losing the others', async () => {

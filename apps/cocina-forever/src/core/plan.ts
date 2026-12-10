@@ -1,6 +1,6 @@
 /**
  * Building blocks shared by the page and the server (sync and «qué cocinar»): the price context
- * with the Auctionator scan merged in, and the item ids worth keeping from the player's files.
+ * with Blizzard prices, and the item ids worth keeping from the player's files.
  */
 import { dishesPerCraft, OVEN_ITEM_ID, recipeCost, type PriceContext } from './calc.js';
 import { mergeScanPrices, type PriceSource, type ScanItem } from './scan.js';
@@ -11,16 +11,17 @@ export interface PriceContextInput {
   prices: Record<string, ItemPrice>;
   /** Blizzard snapshot time in use (unix seconds). */
   updated: number;
+  /** Legacy scan accepted by the in-game add-on while old state documents expire. */
+  scanItems?: Record<string, ScanItem> | null;
   recipes: Recipe[];
   trends?: Record<string, TrendPoint>;
-  scanItems: Record<string, ScanItem> | null;
   staticItems: StaticData['items'];
   vendorOverrides?: Record<string, number>;
 }
 
 export function buildPriceContext(input: PriceContextInput): { ctx: PriceContext; sources: Record<string, PriceSource> } {
   const vendor = { ...estimateVendorPrices(input.staticItems), ...(input.vendorOverrides ?? {}) };
-  const merged = mergeScanPrices(input.prices, input.scanItems, input.updated);
+  const merged = mergeScanPrices(input.prices, input.scanItems ?? null, input.updated);
   const ctx: PriceContext = { prices: merged.prices, vendor, trends: input.trends };
   // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.
   const craftCost: Record<string, number> = {};
@@ -32,7 +33,7 @@ export function buildPriceContext(input: PriceContextInput): { ctx: PriceContext
   return { ctx, sources: merged.sources };
 }
 
-/** Item ids worth keeping from Auctionator.lua: every cooking product, reagent and the oven. */
+/** Item ids worth keeping from player files: every cooking product, reagent and the oven. */
 export function cookingIds(recipes: Recipe[], staticData: Pick<StaticData, 'items'>): Set<number> {
   const ids = new Set<number>(Object.keys(staticData.items).map(Number));
   ids.add(OVEN_ITEM_ID);
