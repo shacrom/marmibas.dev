@@ -397,6 +397,35 @@ td.name {
   min-width: 210px;
 }
 
+.favourite-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--gold-soft);
+  cursor: pointer;
+  font-size: 19px;
+  line-height: 1;
+  padding: 2px 3px;
+  vertical-align: middle;
+}
+
+.favourite-toggle[aria-pressed='true'] {
+  color: var(--gold);
+}
+
+.material-recipe {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 8px 4px 0;
+  white-space: nowrap;
+}
+
+.material-recipe .icon-sm {
+  width: 20px;
+  height: 20px;
+}
+
 td.name small {
   display: block;
   color: var(--muted);

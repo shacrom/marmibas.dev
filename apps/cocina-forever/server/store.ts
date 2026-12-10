@@ -49,6 +49,8 @@ export interface OwnerSettings {
   /** Legacy scan realm preference retained for existing settings documents. */
   scanRealm: string | null;
   vendorOverrides: Record<string, number>;
+  /** Recipe product ids marked as favourites in the planner. */
+  favourites: number[];
 }
 
 export interface SyncedState {

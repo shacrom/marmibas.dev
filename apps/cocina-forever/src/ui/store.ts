@@ -40,6 +40,8 @@ export interface UiState {
   known: Record<string, KnownEntry[]>;
   /** Product id -> crafts to make. */
   plan: Record<string, number>;
+  /** Recipe product ids marked as favourites. */
+  favourites: number[];
   /** Per character: product ids ticked to count for the shopping list. */
   ticks: Record<string, number[]>;
   /** User-set vendor buy prices (copper). */
@@ -82,6 +84,7 @@ export const DEFAULT_STATE: UiState = {
   character: DEFAULT_CHARACTER,
   known: {},
   plan: {},
+  favourites: [],
   ticks: {},
   vendorOverrides: {},
   sort: { key: 'profit', dir: -1 },
@@ -136,6 +139,7 @@ export function loadState(): UiState {
     // A column that no longer exists (the removed Existencias, key 'days') falls back to the default sort.
     if (!SORT_KEYS.includes(state.sort?.key)) state.sort = structuredClone(DEFAULT_STATE.sort);
     state.ticks = cleanTicks(stored.ticks);
+    state.favourites = cleanIds(stored.favourites);
     return state;
   } catch {
     return structuredClone(DEFAULT_STATE);
@@ -194,6 +198,10 @@ function cleanTicks(raw: unknown): Record<string, number[]> {
     if (Array.isArray(ids)) out[character] = ids.filter((id): id is number => Number.isInteger(id) && id > 0);
   }
   return out;
+}
+
+function cleanIds(raw: unknown): number[] {
+  return Array.isArray(raw) ? [...new Set(raw.filter((id): id is number => Number.isSafeInteger(id) && id > 0))] : [];
 }
 
 /** Product ids the current character ticked for the shopping list. */

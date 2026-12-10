@@ -22,6 +22,7 @@ import {
   unitPrice,
 } from './core/calc.js';
 import { quantityFor } from './core/quantity.js';
+import { favouriteReagents } from './core/favourites.js';
 import { PLANNER_OVERHEAD } from './core/planner.js';
 import {
   appNameIndex,
@@ -97,6 +98,7 @@ let confirmClear = false;
 type Tab = 'recetas' | 'estadisticas' | 'graficos' | 'materias';
 /** «Materias primas»: ingredients of every recipe instead of only the known ones. */
 let materialsAll = false;
+let favouritesOnly = false;
 let alertsExpanded = false;
 let tab: Tab = 'recetas';
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
@@ -350,11 +352,12 @@ function renderHeader(): void {
       </label>
       <label class="check recipe-only"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
       <label class="check recipe-only"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
+      <button id="favouritesOnly" class="btn btn-sm recipe-only ${favouritesOnly ? 'btn-gold' : ''}" type="button" aria-pressed="${favouritesOnly}">★ Favoritas</button>
       <div class="make-batches recipe-only" role="group" aria-label="Poner la misma cantidad en Hacer para todas las recetas visibles"><span>Hacer:</span>${QUANTITY_BATCHES.map((n) => {
         const active = batchVisible.length > 0 && batchVisible.every((r) => (state.plan[r.product] ?? 0) === n);
         return `<button class="btn btn-sm batch-button ${active ? 'btn-gold' : ''}" type="button" data-crafts="${n}" aria-pressed="${active}">${n}</button>`;
       }).join('')}</div>
-      ${filtersActive(state) ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
+      ${filtersActive(state) || favouritesOnly ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
     </div>
     <details id="settings" class="settings recipe-only" ${settingsOpen ? 'open' : ''}>
       <summary>⚙️ Ajustes</summary>
@@ -632,7 +635,8 @@ function syncBatchButtons(): void {
 function visibleRows(): RecipeRow[] {
   return computeRows()
     .filter((r) => !state.onlyKnown || r.known)
-    .filter((r) => !state.hideLosing || (r.profit ?? 0) > 0);
+    .filter((r) => !state.hideLosing || (r.profit ?? 0) > 0)
+    .filter((r) => !favouritesOnly || state.favourites.includes(r.product));
 }
 
 function renderTable(): void {
@@ -677,6 +681,7 @@ function renderTable(): void {
   const body = rows
     .map((r) => {
       const n = nameOf(r.product);
+      const isFavourite = state.favourites.includes(r.product);
       const make = state.plan[r.product] ?? '';
       const profitCls = r.profit === null ? '' : r.profit > 0 ? 'pos' : 'neg';
       const total = totalProfit(r.profit, state.plan[r.product] ?? 0);
@@ -698,7 +703,7 @@ function renderTable(): void {
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(r.limit ? limitText(r.limit, r.cap) : 'Ventas/día: sin datos fiables todavía')}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested ?? '—'}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
-        <td class="name">${itemLink(r.product)}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
+        <td class="name"><button class="favourite-toggle" type="button" data-favourite="${r.product}" aria-label="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${isFavourite}" title="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}">${isFavourite ? '★' : '☆'}</button> ${itemLink(r.product)}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null && r.soldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${esc(r.ownSoldPerDay !== null ? OWN_SALES_TITLE : FOREVER_ECONOMY_TITLE)}"`}>${r.ownSoldPerDay === null && r.soldPerDay === null ? '—' : `${num(r.ownSoldPerDay ?? r.soldPerDay!, (r.ownSoldPerDay ?? r.soldPerDay!) < 10 ? 1 : 0)}<sup class="own-mark" aria-label="${r.ownSoldPerDay !== null ? 'Estimación propia' : 'Dato provisional de Forever Economy'}">${r.ownSoldPerDay !== null ? '◆' : '~'}</sup>`}</td>
@@ -1158,7 +1163,13 @@ function renderMaterials(): void {
   const ctx = priceContext();
   const known = knownFor(state);
   const visibleProducts = new Set(computeRows().map((row) => row.product));
-  const recipes = data.recipes.filter((r) => visibleProducts.has(r.product) && (materialsAll || known.has(r.product)));
+  const hasFavourites = state.favourites.length > 0;
+  const favouriteRows = favouriteReagents(data.recipes, state.favourites, state.plan);
+  const plannedUnits = new Map(favouriteRows.map((r) => [r.id, r.units]));
+  const favouriteProducts = new Set(state.favourites);
+  const recipes = hasFavourites && !materialsAll
+    ? data.recipes.filter((r) => favouriteProducts.has(r.product))
+    : data.recipes.filter((r) => visibleProducts.has(r.product) && (materialsAll || known.has(r.product)));
   const usedIn = new Map<number, number[]>();
   for (const r of recipes) for (const [id] of r.reagents) usedIn.set(id, [...(usedIn.get(id) ?? []), r.product]);
   const paid = paidPrices(libro.compras, state.statsPj || null);
@@ -1171,7 +1182,7 @@ function renderMaterials(): void {
     const current = ah && !ah.outlier ? ah.price : null;
     const trend = trends?.items[String(id)];
     const verdict = priceVerdict(current, trend);
-    return { id, ah, vendor: isVendor ? vendor : null, current, trend, verdict, bulk: ladderCost(ctx.depth?.items[String(id)], MATERIALS_BULK), paid: paid.get(id) };
+    return { id, ah, vendor: isVendor ? vendor : null, current, trend, verdict, bulk: ladderCost(ctx.depth?.items[String(id)], MATERIALS_BULK), paid: paid.get(id), units: plannedUnits.get(id) ?? 0 };
   });
   rows.sort((a, b) => {
     if (!!a.vendor !== !!b.vendor) return a.vendor ? 1 : -1;
@@ -1181,7 +1192,11 @@ function renderMaterials(): void {
   });
 
   const dishes = (id: number) => {
-    const list = (usedIn.get(id) ?? []).map((p) => nameOf(p).es);
+    const products = usedIn.get(id) ?? [];
+    if (hasFavourites && !materialsAll) {
+      return products.map((p) => `<span class="material-recipe">${icon(p)}${esc(nameOf(p).es)}</span>`).join(' ');
+    }
+    const list = products.map((p) => nameOf(p).es);
     return `${esc(list.slice(0, 3).join(', '))}${list.length > 3 ? ` <span class="muted">+${list.length - 3}</span>` : ''}`;
   };
   const paidCell = (r: (typeof rows)[number]) => {
@@ -1204,6 +1219,7 @@ function renderMaterials(): void {
         <td class="name">${icon(r.id)} ${itemLink(r.id)}</td>
         <td>${status}</td>
         <td class="num">${r.vendor ? money(r.vendor) : r.current !== null ? money(r.current) : '—'}</td>
+        <td class="num">${r.units ? `${num(r.units)} u.` : '<span class="muted">—</span>'}</td>
         <td class="num">${r.vendor ? '—' : r.bulk ? `${money(Math.round(r.bulk.avg))}${r.bulk.short ? ' <small class="neg" title="No hay tantas a la venta">faltan</small>' : ''}` : '—'}</td>
         <td class="num">${r.vendor ? '—' : v.ref !== null ? `${money(v.ref)}${v.samples < SOLID_SAMPLES ? ` <small class="muted" title="Solo ${v.samples} lecturas: se irá afinando">pocos datos</small>` : ''}` : '—'}</td>
         <td class="num">${!r.vendor && t && t[5] >= SOLID_SAMPLES ? `${money(t[1])} – ${money(t[2])}` : '—'}</td>
@@ -1226,8 +1242,9 @@ function renderMaterials(): void {
     : 'Aún no hay historial de precios: se irá llenando cada hora.';
   el.innerHTML = `<h2>🧺 Materias primas</h2>
     <div class="stats-bar">
-      <label class="check"><input type="checkbox" id="materialsAll" ${materialsAll ? 'checked' : ''}> Ingredientes de todas las recetas (no solo las que sé)</label>
+      ${hasFavourites ? `<div class="make-batches" role="group" aria-label="Filtrar materias primas"><button id="materialsFavourites" class="btn btn-sm ${!materialsAll ? 'btn-gold' : ''}" type="button" aria-pressed="${!materialsAll}">Solo favoritas</button><button id="materialsAll" class="btn btn-sm ${materialsAll ? 'btn-gold' : ''}" type="button" aria-pressed="${materialsAll}">Todas</button></div>` : ''}
     </div>
+    ${hasFavourites ? '' : '<p class="muted">Marca recetas como favoritas (★) para ver aquí solo lo que tienes que comprar.</p>'}
     <div class="totals">
       <div><span>🟢 Baratos ahora</span><b>${counts.barato}</b></div>
       <div><span>🟡 Normales</span><b>${counts.normal}</b></div>
@@ -1237,7 +1254,7 @@ function renderMaterials(): void {
     ${
       rows.length
         ? `<div class="table-wrap"><table class="grid stats-table materials-table">
-      <thead><tr><th>Materia</th><th>Ahora</th><th class="num">Precio mínimo</th><th class="num" title="Media de las ${MATERIALS_BULK} unidades más baratas">Comprar ${MATERIALS_BULK} u.</th><th class="num">Habitual</th><th class="num">Rango normal</th><th class="num">Mín – máx</th><th class="num">Tú pagaste</th><th>Se usa en</th></tr></thead>
+      <thead><tr><th>Materia</th><th>Ahora</th><th class="num">Precio mínimo</th><th class="num">Necesitas</th><th class="num" title="Media de las ${MATERIALS_BULK} unidades más baratas">Comprar ${MATERIALS_BULK} u.</th><th class="num">Habitual</th><th class="num">Rango normal</th><th class="num">Mín – máx</th><th class="num">Tú pagaste</th><th>Se usa en</th></tr></thead>
       <tbody>${body}</tbody></table></div>`
         : '<p class="chart-empty">No sabes ninguna receta todavía: marca «Ingredientes de todas las recetas».</p>'
     }
@@ -1472,6 +1489,11 @@ function bind(): void {
   });
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
+    if (t.closest('#favouritesOnly')) {
+      favouritesOnly = !favouritesOnly;
+      renderAll();
+      return;
+    }
     const batch = t.closest<HTMLButtonElement>('.batch-button');
     if (batch) {
       const crafts = Number(batch.dataset.crafts);
@@ -1482,6 +1504,7 @@ function bind(): void {
       renderAll();
     } else if (t.id === 'showAll') {
       clearFilters(state);
+      favouritesOnly = false;
       persist();
       renderAll();
     }
@@ -1502,10 +1525,10 @@ function bind(): void {
     tab = tabFromHash();
     renderTabs();
   });
-  $('#tab-materias').addEventListener('change', (e) => {
-    const t = e.target as HTMLInputElement;
-    if (t.id !== 'materialsAll') return;
-    materialsAll = t.checked;
+  $('#tab-materias').addEventListener('click', (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLButtonElement>('#materialsAll, #materialsFavourites');
+    if (!t) return;
+    materialsAll = t.id === 'materialsAll';
     renderMaterials();
   });
   for (const id of ['#tab-estadisticas', '#tab-graficos']) {
@@ -1537,6 +1560,18 @@ function bind(): void {
 
   $('#recipes').addEventListener('click', (e) => {
     const target = e.target as HTMLElement;
+    const favourite = target.closest<HTMLButtonElement>('.favourite-toggle');
+    if (favourite) {
+      const product = Number(favourite.dataset.favourite);
+      state.favourites = state.favourites.includes(product)
+        ? state.favourites.filter((id) => id !== product)
+        : [...state.favourites, product];
+      if (state.favourites.length <= 1) materialsAll = false;
+      if (state.favourites.length === 0) favouritesOnly = false;
+      persist();
+      renderAll();
+      return;
+    }
     if (target.id === 'alertsToggle' || target.id === 'alertsMore') {
       if (target.id === 'alertsMore') alertsExpanded = !alertsExpanded;
       else { state.alertsOpen = !state.alertsOpen; persist(); }
