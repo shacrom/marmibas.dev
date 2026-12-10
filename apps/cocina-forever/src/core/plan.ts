@@ -5,7 +5,8 @@
 import { dishesPerCraft, OVEN_ITEM_ID, recipeCost, type PriceContext } from './calc.js';
 import { mergeScanPrices, type PriceSource, type ScanItem } from './scan.js';
 import type { ItemPrice, Recipe, StaticData, TrendPoint } from './types.js';
-import { estimateVendorPrices } from './vendor.js';
+import { resolveVendorPrices } from './vendor.js';
+import type { LibroMercaderPrices } from './libro.js';
 
 export interface PriceContextInput {
   prices: Record<string, ItemPrice>;
@@ -16,6 +17,7 @@ export interface PriceContextInput {
   recipes: Recipe[];
   trends?: Record<string, TrendPoint>;
   staticItems: StaticData['items'];
+  mercader?: LibroMercaderPrices;
   /** Legacy settings field; accepted for compatibility but never applied. */
   vendorOverrides?: Record<string, number>;
   /** Use observed in-game buy prices instead of legacy estimates. */
@@ -23,9 +25,9 @@ export interface PriceContextInput {
 }
 
 export function buildPriceContext(input: PriceContextInput): { ctx: PriceContext; sources: Record<string, PriceSource> } {
-  const vendor = estimateVendorPrices(input.staticItems, input.includeKnownVendorPrices ?? false);
+  const resolvedVendor = resolveVendorPrices(input.staticItems, input.mercader, input.includeKnownVendorPrices ?? false);
   const merged = mergeScanPrices(input.prices, input.scanItems ?? null, input.updated);
-  const ctx: PriceContext = { prices: merged.prices, vendor, trends: input.trends };
+  const ctx: PriceContext = { prices: merged.prices, vendor: resolvedVendor.prices, vendorSources: resolvedVendor.sources, trends: input.trends };
   // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.
   const craftCost: Record<string, number> = {};
   for (const r of input.recipes) {

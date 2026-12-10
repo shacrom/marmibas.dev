@@ -6,6 +6,7 @@ import type { DishLimit } from './limit.js';
 import { ownSoldPerDay, type OwnSales } from './sales.js';
 import { MIN_SAMPLES, OUTLIER_MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
 import type { ItemPrice, Recipe, TrendPoint } from './types.js';
+import type { VendorPriceSource } from './vendor.js';
 
 export const OVEN_ITEM_ID = 279982;
 /** Fixed Master Chef talent chance to produce one extra dish. */
@@ -124,6 +125,8 @@ export interface PriceContext {
   trends?: Record<string, TrendPoint>;
   /** Vendor buy price per item id (estimates or the user's own). */
   vendor: Record<string, number>;
+  /** Origin metadata for vendor prices, used in price explanations. */
+  vendorSources?: Record<string, VendorPriceSource>;
   /** Cost of one dish of a craftable reagent, when it has no other price. */
   craftCost?: Record<string, number>;
   /** Listings per price from Blizzard's last snapshot, to price big purchases. */

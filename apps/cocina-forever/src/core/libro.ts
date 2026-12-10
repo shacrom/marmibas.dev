@@ -86,6 +86,10 @@ export interface LibroScan { t: number; pj: string; items: Record<string, LibroS
 export interface StockCharacter { t: number; bolsas: Record<string, number>; banco: Record<string, number>; correo: Record<string, number>; subasta: Record<string, number> }
 export type LibroStock = Record<string, StockCharacter>;
 
+/** A vendor purchase price recorded by the add-on, in copper for `q` units. */
+export interface LibroMercader { p: number; q: number; t: number; npc?: string; pj: string }
+export type LibroMercaderPrices = Record<string, LibroMercader>;
+
 export interface LibroLists {
   compras: Compra[];
   publicadas: Publicada[];
@@ -104,6 +108,7 @@ export interface Libro extends LibroLists {
   personajes: Record<string, Personaje>;
   escaneo: LibroScan | null;
   stock: LibroStock;
+  mercader: LibroMercaderPrices;
 }
 
 export class LibroError extends Error {}
@@ -120,6 +125,7 @@ export function emptyLibro(): Libro {
     personajes: {},
     escaneo: null,
     stock: {},
+    mercader: {},
   };
 }
 
@@ -259,6 +265,14 @@ export function parseLibro(text: string): Libro {
     };
     libro.stock[pj] = { t: num(r.t) ?? 0, bolsas: places(r.bolsas), banco: places(r.banco), correo: places(r.correo), subasta: places(r.subasta) };
   }
+  for (const [rawId, value] of tableEntries(db.mercader)) {
+    const itemId = num(rawId);
+    const r = asRow(value);
+    if (!itemId || !Number.isInteger(itemId) || itemId <= 0 || !r) continue;
+    const p = num(r.p), q = num(r.q), t = num(r.t), pj = str(r.pj);
+    if (!(p !== undefined && p > 0 && q !== undefined && q > 0 && t !== undefined && t >= 0 && pj)) continue;
+    libro.mercader[String(itemId)] = clean({ p, q, t, npc: str(r.npc), pj });
+  }
   return libro;
 }
 
@@ -275,9 +289,9 @@ export function stockTotals(stock: LibroStock): Map<number, StockTotal> {
   return out;
 }
 
-/** Total entries in the six lists. */
-export function libroSize(libro: LibroLists): number {
-  return LIST_NAMES.reduce((n, list) => n + libro[list].length, 0);
+/** Total history entries, including the latest vendor price per item. */
+export function libroSize(libro: Libro): number {
+  return LIST_NAMES.reduce((n, list) => n + libro[list].length, 0) + Object.keys(libro.mercader).length;
 }
 
 /**
@@ -350,6 +364,10 @@ export function mergeLibro(stored: Libro, incoming: Libro): MergeResult {
   for (const [pj, p] of Object.entries(incoming.personajes)) {
     const old = libro.personajes[pj];
     libro.personajes[pj] = !old || (p.visto ?? 0) >= (old.visto ?? 0) ? { ...old, ...p } : old;
+  }
+  libro.mercader = { ...(stored.mercader ?? {}) };
+  for (const [itemId, reading] of Object.entries(incoming.mercader ?? {})) {
+    if (!libro.mercader[itemId] || reading.t >= libro.mercader[itemId]!.t) libro.mercader[itemId] = reading;
   }
   return { libro, added };
 }
