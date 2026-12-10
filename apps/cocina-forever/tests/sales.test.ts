@@ -110,11 +110,11 @@ describe('daily buckets and estimates', () => {
     expect(estimateHouse([doc], 116, now).items).toEqual({});
   });
 
-  it('only uses our estimate after 24 h of coverage; a missing item then sold 0', () => {
+  it('uses our estimate after 24 h of coverage and leaves a missing item unknown', () => {
     const base = { house: 110, at: 0, items: { '5': [48, 50] as [number, number] } };
     expect(ownSoldPerDay({ ...base, hours: 23 }, 5)).toBeNull();
     expect(ownSoldPerDay({ ...base, hours: 24 }, 5)).toBe(48);
-    expect(ownSoldPerDay({ ...base, hours: 24 }, 6)).toBe(0);
+    expect(ownSoldPerDay({ ...base, hours: 24 }, 6)).toBeNull();
     expect(ownSoldPerDay(null, 5)).toBeNull();
     expect(publicEstimate({ house: 110, hours7: 30.6, hours1: 24, items: {} }, 9).hours).toBe(30);
   });

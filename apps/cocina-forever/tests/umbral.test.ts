@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMemoryCache } from '../server/cache.js';
 import { findSet, getHouseSnapshot, getHouses, parseHouses, trimItems } from '../server/umbral.js';
+import { withOurPrices } from '../server/deps.js';
 
 const housesBody = (updated: number) => ({
   default_set: 'B',
@@ -52,7 +53,7 @@ describe('house snapshot', () => {
   it('keeps only the plain variant of cooking items', () => {
     const prices = trimItems(itemsBody(1), new Set([12184]));
     expect(Object.keys(prices)).toEqual(['12184']);
-    expect(prices['12184']).toMatchObject({ minp: 397, qty: 3885, spd: 556.063, avg: 317 });
+    expect(prices['12184']).toEqual({ name: 'Raptor Flesh', icon: 'inv_misc_food_69', minp: 0, qty: 0 });
   });
 
   it('downloads /items only when "updated" changes', async () => {
@@ -71,5 +72,32 @@ describe('house snapshot', () => {
     expect(third.downloaded).toBe(true);
     expect(third.snapshot.updated).toBe(4600);
     expect(fetcher.mock.calls[0]?.[0]).toContain('/items?region=eu&set=A&faction=alliance');
+  });
+});
+
+describe('public price payload', () => {
+  it('takes min and quantity from Blizzard and omits Umbral sales/day', () => {
+    const payload = {
+      source: { name: '', home: '', credit: '', itemUrl: '' }, region: 'eu', sets: [], set: 'A', label: '', ruleset: 'pvp',
+      faction: 'alliance' as const, house: 110, updated: 500, scanned: 510, fetchedAt: 520, recipes: [], extraNames: {},
+      prices: { '12184': { name: 'Raptor Flesh', icon: 'x', minp: 0, qty: 0 } },
+    };
+    withOurPrices(payload, { at: 600, items: { '12184': { minp: 397, qty: 3885 } } });
+    expect(payload.updated).toBe(600);
+    expect(payload.prices['12184']).toEqual({ name: 'Raptor Flesh', icon: 'x', minp: 397, qty: 3885 });
+    expect(payload.prices['12184']).not.toHaveProperty('spd');
+    expect(Object.keys(payload.prices['12184']!)).not.toContain('avg');
+    expect(Object.keys(payload.prices['12184']!)).not.toContain('mkt');
+  });
+
+  it('leaves items unpriced without Blizzard or scan auction data', () => {
+    const payload = {
+      source: { name: '', home: '', credit: '', itemUrl: '' }, region: 'eu', sets: [], set: 'A', label: '', ruleset: 'pvp',
+      faction: 'alliance' as const, house: 110, updated: 500, scanned: 510, fetchedAt: 520, recipes: [], extraNames: {},
+      prices: { '12184': { name: 'Raptor Flesh', icon: 'x', minp: 0, qty: 0 } },
+    };
+    withOurPrices(payload, null);
+    expect(payload.updated).toBe(0);
+    expect(payload.prices['12184']).toEqual({ name: 'Raptor Flesh', icon: 'x', minp: 0, qty: 0 });
   });
 });

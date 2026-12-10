@@ -29,17 +29,12 @@ import {
 import { buildDepth, type MarketDepth } from '../src/core/depth.js';
 import { blizzardEnv, fetchHouseAuctions, type BlizzardEnv, type Fetcher, type HouseAuctions, type Modified } from './blizzard.js';
 import { cacheGet, cacheSet } from './cache.js';
-import { dayOf } from './history.js';
+import { blizzardReading, dayOf, recordHistory } from './history.js';
 import { blobDoc, StoreConflict, updateDoc, type DocStore } from './store.js';
 
 /**
- * Whether /api/data sends the estimate to the page. Off while it is calibrated: on the live houses
- * the snapshot diff reads 15-25x Umbral's sold per day (about 18 % of all listed units vanish
- * cheap every hour while keeping ids stable), so the page keeps Umbral's value. Collection and
- * the private summary keep running. The owner's «Ventas/día: contraste» (GET /api/me/sales,
- * src/core/salescheck.ts) checks it, and the stricter relist count, against the real sales of the
- * Libro de Subasta: turn this on only once one count stays between the owner's sales (a lower
- * bound) and Umbral/TSM's regional figure (an upper bound) for most dishes.
+ * Whether /api/data sends the private estimate to the page. It stays off until the snapshot-diff
+ * method is calibrated against the owner's real sales. Collection and private summaries keep running.
  */
 export const SALES_ESTIMATE_PUBLIC = false;
 
@@ -167,6 +162,7 @@ export async function updateHouse(target: HouseTarget, ids: Set<number>, deps: S
     if (err instanceof StoreConflict) return { house, status: 'raced' };
     throw err;
   }
+  await recordHistory([blizzardReading(house, got.listings, got.snapshot, now)]);
   const info = { snapshot: got.snapshot, kept: got.listings.length, total: got.total, bytes: got.bytes };
   if (verdict !== 'ok') return { house, status: 'baseline', ...info };
   const stats = emptyStats();
@@ -248,6 +244,34 @@ export async function depthFor(
     return depth;
   } catch (err) {
     console.error('depth read', err instanceof Error ? err.message : err);
+    return null;
+  }
+}
+
+/** Current minimum and total listed units from the same complete snapshot as the depth ladder. */
+export async function snapshotPricesFor(
+  house: number,
+  deps: Pick<SalesDeps, 'env' | 'stores' | 'now'> = salesDeps()
+): Promise<{ at: number; items: Record<string, { minp: number; qty: number }>; depth: MarketDepth } | null> {
+  if (!deps.env) return null;
+  try {
+    const { state } = await deps.stores.state(house).read();
+    if (!state.snapshot || deps.now() - state.snapshot > SUMMARY_MAX_AGE) return null;
+    const listings = state.listings.map(unpack);
+    const items: Record<string, { minp: number; qty: number }> = {};
+    for (const listing of listings) {
+      if (!(listing.unit > 0) || !(listing.qty > 0)) continue;
+      const key = String(listing.item);
+      const price = items[key];
+      if (!price) items[key] = { minp: listing.unit, qty: listing.qty };
+      else {
+        price.minp = Math.min(price.minp, listing.unit);
+        price.qty += listing.qty;
+      }
+    }
+    return { at: state.snapshot, items, depth: { at: state.snapshot, items: buildDepth(listings) } };
+  } catch (err) {
+    console.error('snapshot prices read', err instanceof Error ? err.message : err);
     return null;
   }
 }

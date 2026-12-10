@@ -288,28 +288,32 @@ export function pickRealm(keys: string[], faction: Faction, remembered?: string 
 
 // ---------------------------------------------------------------- merge
 
-export type PriceSource = 'scan' | 'umbral';
+export type PriceSource = 'scan' | 'blizzard';
 
 /**
- * Per item, the scan's minimum buyout replaces Umbral's when the scan is newer than the Umbral
- * dump in use. Quantity listed, sales per day and average sale stay Umbral's, so the outlier
- * filter applies unchanged. Items Umbral lacks get the quantity Auctionator saw (or 1).
+ * Per item, the newest scan or Blizzard snapshot supplies both the minimum and quantity.
+ * A tie goes to the scan.
  */
 export function mergeScanPrices(
   prices: Record<string, ItemPrice>,
   scan: Record<string, ScanItem> | null,
-  umbralTime: number
+  snapshotTime: number
 ): { prices: Record<string, ItemPrice>; sources: Record<string, PriceSource> } {
   const sources: Record<string, PriceSource> = {};
-  for (const id of Object.keys(prices)) sources[id] = 'umbral';
-  if (!scan) return { prices, sources };
-  const merged: Record<string, ItemPrice> = { ...prices };
+  const merged: Record<string, ItemPrice> = {};
+  for (const [id, p] of Object.entries(prices)) {
+    if (p.minp > 0 && p.qty > 0) {
+      merged[id] = p;
+      sources[id] = 'blizzard';
+    } else {
+      merged[id] = { ...p, minp: 0, qty: 0 };
+    }
+  }
+  if (!scan) return { prices: merged, sources };
   for (const [id, s] of Object.entries(scan)) {
-    if (!(s.price > 0) || !(s.time > umbralTime)) continue;
+    if (!(s.price > 0) || !(s.time >= snapshotTime)) continue;
     const base = prices[id];
-    merged[id] = base
-      ? { ...base, minp: s.price, qty: base.qty > 0 ? base.qty : (s.qty ?? 1) }
-      : { name: '', icon: '', minp: s.price, mkt: s.price, qty: s.qty ?? 1, spd: 0, avg: 0 };
+    merged[id] = { name: base?.name ?? '', icon: base?.icon ?? '', minp: s.price, qty: s.qty ?? 1 };
     sources[id] = 'scan';
   }
   return { prices: merged, sources };

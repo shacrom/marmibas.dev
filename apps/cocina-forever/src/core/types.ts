@@ -17,18 +17,13 @@ export interface Recipe {
   skill: number | null;
 }
 
-/** Price row of one item in one auction house (subset of Umbral's /items row). */
+/** Price row of one item in one auction house. Auction data is ours. */
 export interface ItemPrice {
-  /** English name from Umbral. */
+  /** English item name, when known. */
   name: string;
   icon: string;
   minp: number;
-  mkt: number;
   qty: number;
-  /** TSM regional units sold per day. */
-  spd: number;
-  /** TSM regional average sale price. */
-  avg: number;
 }
 
 export interface HouseSet {
@@ -57,11 +52,11 @@ export interface DataPayload {
   ruleset: string | null;
   faction: Faction;
   house: number;
-  /** Blizzard publish time of this house's snapshot (unix seconds). */
+  /** Blizzard snapshot time used for current prices (unix seconds; 0 without a snapshot). */
   updated: number;
-  /** When Umbral read it (unix seconds). */
+  /** When Umbral read its item data (unix seconds). */
   scanned: number;
-  /** When our server fetched it from Umbral (unix seconds). */
+  /** When our server fetched Umbral item data (unix seconds). */
   fetchedAt: number;
   recipes: Recipe[];
   prices: Record<string, ItemPrice>;

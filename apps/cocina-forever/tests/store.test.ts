@@ -56,6 +56,13 @@ describe('loadState', () => {
     expect(loadState().sort).toEqual({ key: 'total', dir: -1 });
   });
 
+  it('migrates the former Ventas/día sort key to own sales', () => {
+    const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ sort: { key: 'spd', dir: 1 } }) });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    expect(loadState().sort).toEqual({ key: 'ownSales', dir: 1 });
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}').sort).toEqual({ key: 'ownSales', dir: 1 });
+  });
+
   it('starts both recipe filters on for a new visitor', () => {
     (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({});
     expect(loadState()).toMatchObject({ onlyKnown: true, hideLosing: true });

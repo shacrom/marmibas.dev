@@ -1,12 +1,6 @@
 /**
- * How many dishes of one recipe to make per batch.
- *
- * - Market limit (always): sales per day (our own estimate from Blizzard's hourly snapshots once
- *   it covers 24 h, else Umbral/TSM regional) × Cuota % × listing days. Auctions on
- *   Forever last at most 24 h, so one listing day; Cuota is the safety margin over regional data.
- * - Real limit: your own sales of that dish in the Libro de Subasta over the last 14 days,
- *   per day × 1.2 (room to grow) × sell-through (sold / (sold + caducadas + canceladas)).
- *   Used instead of the market limit once there are at least 3 sale entries.
+ * Historical sales-pace helpers. The app does not use owner or regional sales to set listing quantities
+ * while market sales/day is unknown.
  */
 import { resolveId, type Libro } from './libro.js';
 

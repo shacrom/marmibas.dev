@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buildDepth, ladderCost, unitsUpTo, wallUnits, type MarketDepth } from '../src/core/depth.js';
 import { bulkUnitPrice, recipeCost, type PriceContext } from '../src/core/calc.js';
-import { depthFor, emptyHouseState, pack, type HouseState } from '../server/sales.js';
+import { depthFor, emptyHouseState, pack, snapshotPricesFor, type HouseState } from '../server/sales.js';
 import { memoryDoc } from '../server/store.js';
 import type { ItemPrice } from '../src/core/types.js';
 
-const price = (minp: number, qty = 500): ItemPrice => ({ name: '', icon: '', minp, mkt: minp, qty, spd: 100, avg: minp });
+const price = (minp: number, qty = 500): ItemPrice => ({ name: '', icon: '', minp, qty});
 
 describe('buildDepth', () => {
   it('agrupa por precio, ordena del más barato y corta por unidades y escalones', () => {
@@ -105,6 +105,10 @@ describe('depthFor (servidor)', () => {
   it('da solo escalones agregados del último snapshot', async () => {
     const d = await depthFor(110, { env, stores: stores as never, now: () => t0 + 60, cache: false });
     expect(d).toEqual({ at: t0, items: { '8365': [[129, 20], [140, 5]] } });
+  });
+  it('derives each minimum and total quantity from the complete snapshot listings', async () => {
+    const prices = await snapshotPricesFor(110, { env, stores: stores as never, now: () => t0 + 60 });
+    expect(prices).toEqual({ at: t0, items: { '8365': { minp: 129, qty: 25 } }, depth: { at: t0, items: { '8365': [[129, 20], [140, 5]] } } });
   });
   it('sin credenciales o con datos viejos no da nada', async () => {
     expect(await depthFor(110, { env: null, stores: stores as never, now: () => t0, cache: false })).toBeNull();

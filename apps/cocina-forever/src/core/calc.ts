@@ -2,7 +2,7 @@
  * Profit, oven, stock and shopping-list math. Pure functions, all prices in copper per unit.
  */
 import { ladderCost, type MarketDepth } from './depth.js';
-import { dishLimit, type DishLimit, type SalesPace } from './limit.js';
+import type { DishLimit } from './limit.js';
 import { ownSoldPerDay, type OwnSales } from './sales.js';
 import { MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
 import type { ItemPrice, Recipe, TrendPoint } from './types.js';
@@ -57,8 +57,9 @@ export function ovenCostPerCraft(ovenPrice: number, ovenMinutes: number, seconds
   return crafts > 0 ? ovenPrice / crafts : 0;
 }
 
-/** Days the current listings last at the regional sale rate. Infinity when nothing sells. */
-export function stockDays(qtyListed: number, soldPerDay: number): number {
+/** Days of supply are unknown without a reliable market sales rate. */
+export function stockDays(qtyListed: number, soldPerDay: number | null): number | null {
+  if (soldPerDay === null) return null;
   if (qtyListed <= 0) return 0;
   return soldPerDay > 0 ? qtyListed / soldPerDay : Infinity;
 }
@@ -71,20 +72,19 @@ export function stockLevel(days: number): StockLevel {
   return 'red';
 }
 
-/** Outlier thresholds: few units listed, barely selling, priced well above the usual sale. */
-export const OUTLIER = { maxQty: 50, maxSoldPerDay: 5, spikeRatio: 1.25 };
+/** Outlier thresholds: few units listed and priced well above the usual sale. */
+export const OUTLIER = { maxQty: 50, spikeRatio: 1.25 };
 
 /**
- * A lowest buyout is suspicious when very few units are listed, it barely sells and it sits
- * well above TSM's average sale price (e.g. Spinefin Halibut at 88s with 28 listed).
+ * A lowest buyout is suspicious when few units are listed and it sits well above the usual price
+ * in our own history.
  */
-export function isOutlier(p: Pick<ItemPrice, 'minp' | 'qty' | 'spd' | 'avg'>): boolean {
+export function isOutlier(p: Pick<ItemPrice, 'minp' | 'qty'>, usual: number | null = null): boolean {
   return (
     p.qty > 0 &&
     p.qty <= OUTLIER.maxQty &&
-    p.spd < OUTLIER.maxSoldPerDay &&
-    p.avg > 0 &&
-    p.minp > OUTLIER.spikeRatio * p.avg
+    usual !== null && usual > 0 &&
+    p.minp > OUTLIER.spikeRatio * usual
   );
 }
 
@@ -93,10 +93,10 @@ export interface AhPrice {
   outlier: boolean;
 }
 
-/** The auction price we trust: minp, or TSM's average sale when minp is an outlier. */
-export function ahPrice(p: ItemPrice | undefined): AhPrice | null {
+/** The auction price we trust: minp, or our usual price when minp is an outlier. */
+export function ahPrice(p: ItemPrice | undefined, usual: number | null = null): AhPrice | null {
   if (!p || p.minp <= 0 || p.qty <= 0) return null;
-  if (isOutlier(p)) return { price: p.avg, outlier: true };
+  if (isOutlier(p, usual)) return { price: usual!, outlier: true };
   return { price: p.minp, outlier: false };
 }
 
@@ -112,6 +112,7 @@ export interface UnitPrice {
 
 export interface PriceContext {
   prices: Record<string, ItemPrice>;
+  trends?: Record<string, TrendPoint>;
   /** Vendor buy price per item id (estimates or the user's own). */
   vendor: Record<string, number>;
   /** Cost of one dish of a craftable reagent, when it has no other price. */
@@ -122,7 +123,7 @@ export interface PriceContext {
 
 /** Unit price of an ingredient: the cheaper of auction (minp) and vendor; craft as last resort. */
 export function unitPrice(id: number, ctx: PriceContext): UnitPrice | null {
-  const ah = ahPrice(ctx.prices[id]);
+  const ah = ahPrice(ctx.prices[id], usualPrice(id, ctx.trends));
   const vendor = ctx.vendor[id];
   if (vendor !== undefined && vendor > 0 && (!ah || vendor <= ah.price)) {
     return { price: vendor, where: 'vendor', outlier: false };
@@ -141,7 +142,7 @@ export function unitPrice(id: number, ctx: PriceContext): UnitPrice | null {
 export function bulkUnitPrice(id: number, units: number, ctx: PriceContext): UnitPrice | null {
   const base = unitPrice(id, ctx);
   if (!base || base.outlier || units <= 1 || !ctx.depth) return base;
-  const ah = ahPrice(ctx.prices[id]);
+  const ah = ahPrice(ctx.prices[id], usualPrice(id, ctx.trends));
   const walked = ah ? ladderCost(ctx.depth.items[String(id)], units) : null;
   if (!ah || !walked) return base;
   const avg = Math.max(ah.price, walked.avg);
@@ -230,14 +231,15 @@ export interface RecipeRow {
   ovenCost: number;
   sell: AhPrice | null;
   profit: number | null;
-  soldPerDay: number;
-  /** Where soldPerDay comes from: our own snapshot estimate or Umbral (TSM). */
-  soldSource: 'own' | 'umbral';
+  /** Market sales/day. Null until a reliable market figure is available. */
+  soldPerDay: number | null;
+  /** Owner-side estimate shown for context only; never used as market sales. */
+  ownSoldPerDay: number | null;
   listed: number;
-  stockDays: number;
-  suggested: number;
+  stockDays: number | null;
+  suggested: number | null;
   /** Where the suggestion comes from (market or your sales) and what capped it. */
-  limit: DishLimit;
+  limit: DishLimit | null;
   cap: 'manual' | 'oven' | null;
 }
 
@@ -247,20 +249,18 @@ export interface BuildRowsInput {
   ovenRecipes: Set<number>;
   ctx: PriceContext;
   settings: Settings;
-  /** Your sales pace per product (Libro de Subasta), for the real limit. */
-  paces?: Map<number, SalesPace>;
   /** Our own sold-per-day estimate (Blizzard snapshots); used once it covers 24 h. */
   ownSales?: OwnSales | null;
   /** Crafts planned per product: the units bought for them set the ingredients' auction average. */
   plan?: Map<number, number>;
 }
 
-export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, ownSales, plan }: BuildRowsInput): RecipeRow[] {
-  const oven = ahPrice(ctx.prices[OVEN_ITEM_ID]);
+export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales, plan }: BuildRowsInput): RecipeRow[] {
+  const oven = ahPrice(ctx.prices[OVEN_ITEM_ID], usualPrice(OVEN_ITEM_ID, ctx.trends));
   const ovenShare = oven ? ovenCostPerCraft(oven.price, settings.ovenMinutes, settings.secondsPerCraft) : 0;
   return recipes.map((recipe) => {
     const k = known.get(recipe.product);
-    // Known entries without yields (min/max 0) fall back to Umbral's quantity per craft.
+    // Known entries without yields (min/max 0) fall back to the recipe's listed quantity.
     const min = k && k.min > 0 ? k.min : recipe.qty;
     const max = k && k.max > 0 ? k.max : recipe.qty;
     const dishes = dishesPerCraft(min, max, settings.talent);
@@ -268,14 +268,14 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, o
     const { cost, complete } = recipeCost(recipe.reagents, ctx, plan?.get(recipe.product) ?? 1);
     const ovenCost = needsOven ? ovenShare : 0;
     const p = ctx.prices[recipe.product];
-    const sell = ahPrice(p);
+    const sell = ahPrice(p, usualPrice(recipe.product, ctx.trends));
     const profit = sell ? profitPerCraft(dishes, sell.price, settings.fee, cost, ovenCost) : null;
     const own = ownSoldPerDay(ownSales, recipe.product);
-    const soldPerDay = own ?? p?.spd ?? 0;
-    const soldSource = own === null ? 'umbral' : 'own';
+    const soldPerDay = null;
     const listed = p?.qty ?? 0;
-    const limit = dishLimit(soldPerDay, settings.share, paces?.get(recipe.product), soldSource === 'own');
-    const { crafts, cap } = craftsWithCap(limit.dishes, dishes, settings, needsOven);
+    const limit = null;
+    const crafts = null;
+    const cap = null;
     return {
       recipe,
       product: recipe.product,
@@ -288,7 +288,7 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, paces, o
       sell,
       profit,
       soldPerDay,
-      soldSource,
+      ownSoldPerDay: own,
       listed,
       stockDays: stockDays(listed, soldPerDay),
       suggested: crafts,
@@ -355,8 +355,9 @@ function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeR
       (rules.ctx ? true : r.profit > 0) &&
       r.sell !== null &&
       !r.sell.outlier &&
+      r.soldPerDay !== null &&
       r.soldPerDay >= minSold &&
-      (raise || r.suggested > 0) &&
+      (raise || (r.suggested !== null && r.suggested > 0)) &&
       !dearIngredients(r, rules.ctx, rules.trends)
   );
 }
@@ -364,6 +365,7 @@ function suggestCandidates(rows: RecipeRow[], rules: SuggestRules = {}): RecipeR
 /** Crafts ✨ Sugerir proposes for a row: the market limit, raised to `minCrafts` unless a cap forbids it. */
 function plannedCrafts(r: RecipeRow, minCrafts: number, s?: SuggestRules['settings']): number | null {
   if (minCrafts <= 0 || r.dishes <= 0) return r.suggested;
+  if (r.suggested === null) return null;
   const need = minCrafts;
   if (r.suggested >= need) return r.suggested;
   // A manual cap or the oven's hour stops the dish below the minimum: not suggested.
@@ -426,7 +428,7 @@ export function suggest(
 
 export function belowMinBatch(rows: RecipeRow[], minBatch = DEFAULT_MIN_BATCH): boolean {
   const candidates = suggestCandidates(rows);
-  return candidates.length > 0 && candidates.every((r) => r.suggested < Math.max(1, minBatch));
+  return candidates.length > 0 && candidates.every((r) => r.suggested !== null && r.suggested < Math.max(1, minBatch));
 }
 
 /** Batch sizes of the «Rentables a» buttons, in crafts. */
@@ -569,7 +571,7 @@ export function shoppingList(
   const perOven = craftsPerOven(settings.ovenMinutes, settings.secondsPerCraft);
   const ovensNeeded = ovenCrafts > 0 && perOven > 0 ? Math.ceil(ovenCrafts / perOven) : 0;
   const ovensBuy = ovensNeeded;
-  const ovenUnit = ahPrice(ctx.prices[OVEN_ITEM_ID])?.price ?? null;
+  const ovenUnit = ahPrice(ctx.prices[OVEN_ITEM_ID], usualPrice(OVEN_ITEM_ID, ctx.trends))?.price ?? null;
 
   const spend = ingredients.reduce((s, i) => s + i.cost, 0) + ovensBuy * (ovenUnit ?? 0);
   return {

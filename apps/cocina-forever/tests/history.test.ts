@@ -9,35 +9,19 @@ import {
   recordHistory,
   recordReadings,
   scanReadings,
-  umbralReading,
+  blizzardReading,
   type DayStore,
   type HistoryDay,
   type Reading,
-  type UmbralReading,
 } from '../server/history.js';
 import { defaultDeps, syncUpload } from '../server/routes.js';
 import { memoryDoc, memoryStore, StoreConflict, type DocStore } from '../server/store.js';
-import type { HouseSnapshot } from '../server/umbral.js';
 import { hashPassword } from '../server/auth.js';
 
 const T = Date.UTC(2026, 11, 8, 10) / 1000;
 
-function snap(house: number, updated: number): HouseSnapshot {
-  return {
-    set: 'B',
-    label: 'PvP',
-    faction: 'alliance',
-    house,
-    updated,
-    scanned: updated,
-    fetchedAt: updated,
-    itemUrl: '',
-    prices: { '2680': { name: 'Spiced Wolf Meat', icon: 'x', minp: 120, mkt: 130, qty: 40, spd: 12.5, avg: 125 } },
-  };
-}
-
-function umbral(house: number, updated: number): UmbralReading {
-  return umbralReading('eu', snap(house, updated), updated + 60);
+function blizzard(house: number, updated: number) {
+  return blizzardReading(house, [{ id: 1, item: 2680, qty: 40, unit: 120, left: 'LONG' }], updated, updated + 60);
 }
 
 /** Per-day memory documents, shared like the blob paths. */
@@ -57,16 +41,13 @@ describe('history format', () => {
     expect(historyPath('2026-12-08')).toBe('history/2026-12-08.json');
   });
 
-  it('an Umbral reading keeps min buyout, quantity, sold per day, average sale, house and updated', () => {
-    expect(umbral(513, T)).toEqual({
-      source: 'umbral',
-      region: 'eu',
-      set: 'B',
-      faction: 'alliance',
+  it('a Blizzard reading keeps our minimum and quantity by item', () => {
+    expect(blizzard(513, T)).toEqual({
+      source: 'blizzard',
       house: 513,
       updated: T,
       at: T + 60,
-      items: { '2680': [120, 40, 12.5, 125] },
+      items: { '2680': [120, 40] },
     });
   });
 
@@ -89,13 +70,13 @@ describe('appendReadings', () => {
   it('skips the same house + updated and the same realm + scan time, keeps the rest in time order', () => {
     const doc = emptyDay('2026-12-08');
     const scan: Reading = { source: 'scan', realm: 'R', updated: T, at: T, items: {} };
-    expect(appendReadings(doc, [umbral(1, T + 3600), umbral(2, T + 3600), scan])).toBe(3);
-    expect(appendReadings(doc, [umbral(1, T + 3600), { ...scan, at: T + 99 }, umbral(1, T + 7200), umbral(1, T + 7200)])).toBe(1);
+    expect(appendReadings(doc, [blizzard(1, T + 3600), blizzard(2, T + 3600), scan])).toBe(3);
+    expect(appendReadings(doc, [blizzard(1, T + 3600), { ...scan, at: T + 99 }, blizzard(1, T + 7200), blizzard(1, T + 7200)])).toBe(1);
     expect(doc.readings.map((r) => `${r.source}:${r.updated}`)).toEqual([
       `scan:${T}`,
-      `umbral:${T + 3600}`,
-      `umbral:${T + 3600}`,
-      `umbral:${T + 7200}`,
+      `blizzard:${T + 3600}`,
+      `blizzard:${T + 3600}`,
+      `blizzard:${T + 7200}`,
     ]);
   });
 });
@@ -105,17 +86,17 @@ describe('recordReadings', () => {
     const { store, docs } = memoryDays();
     const late = Date.UTC(2026, 11, 8, 23, 30) / 1000;
     const next = Date.UTC(2026, 11, 9, 0, 30) / 1000;
-    expect(await recordReadings([umbral(1, late), umbral(1, next)], store)).toBe(2);
-    expect(await recordReadings([umbral(1, late), umbral(1, next)], store)).toBe(0);
+    expect(await recordReadings([blizzard(1, late), blizzard(1, next)], store)).toBe(2);
+    expect(await recordReadings([blizzard(1, late), blizzard(1, next)], store)).toBe(0);
     expect((await docs.get('2026-12-08')!.read()).state.readings).toHaveLength(1);
     expect((await docs.get('2026-12-09')!.read()).state.readings).toHaveLength(1);
   });
 
   it('concurrent writers never lose a reading (compare-and-swap with retries)', async () => {
     const { store, docs } = memoryDays();
-    const added = await Promise.all([1, 2, 3, 4].map((h) => recordReadings([umbral(h, T)], store, 0)));
+    const added = await Promise.all([1, 2, 3, 4].map((h) => recordReadings([blizzard(h, T)], store, 0)));
     expect(added).toEqual([1, 1, 1, 1]);
-    const readings = (await docs.get(dayOf(T))!.read()).state.readings as UmbralReading[];
+    const readings = (await docs.get(dayOf(T))!.read()).state.readings as Extract<Reading, { source: 'blizzard' }>[];
     expect(readings.map((r) => r.house).sort()).toEqual([1, 2, 3, 4]);
   });
 
@@ -127,7 +108,7 @@ describe('recordReadings', () => {
         throw new StoreConflict('always');
       },
     });
-    await expect(recordHistory([umbral(1, T)], broken, 0)).resolves.toBeNull();
+    await expect(recordHistory([blizzard(1, T)], broken, 0)).resolves.toBeNull();
     expect(error).toHaveBeenCalled();
     error.mockRestore();
   });

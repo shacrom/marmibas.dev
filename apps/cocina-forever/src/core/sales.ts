@@ -360,7 +360,7 @@ export interface OwnSales {
   items: Record<string, [d7: number, d1: number]>;
 }
 
-/** Hours of coverage needed before the page uses our estimate instead of Umbral's. */
+/** Hours of coverage needed before our private estimate is available for display. */
 export const OWN_MIN_HOURS = 24;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -371,8 +371,8 @@ export function publicEstimate(e: HouseEstimate, at: number): OwnSales {
   return { house: e.house, hours: Math.floor(e.hours7), at, items };
 }
 
-/** Our sold-per-day for an item when the estimate has enough coverage, else null. */
+/** Our sold-per-day for an item when the estimate has enough coverage and includes the item. */
 export function ownSoldPerDay(own: OwnSales | null | undefined, item: number): number | null {
   if (!own || own.hours < OWN_MIN_HOURS) return null;
-  return own.items[item]?.[0] ?? 0;
+  return own.items[item]?.[0] ?? null;
 }

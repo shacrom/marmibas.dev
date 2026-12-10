@@ -5,7 +5,7 @@ import { emptyHouseState, emptySummary, type SalesStores } from '../server/sales
 import { memoryDoc, memoryStore, emptyState, type DocStore } from '../server/store.js';
 import { emptyLibro, type Libro, type Venta } from '../src/core/libro.js';
 import { addInterval, diffListings, emptySalesDay, emptyStats, type Listing, type SaleCell, type SalesDay } from '../src/core/sales.js';
-import { checkNotes, checkSales, withUmbral } from '../src/core/salescheck.js';
+import { checkNotes, checkSales } from '../src/core/salescheck.js';
 
 const L = (id: number, item: number, qty: number, unit: number, left: Listing['left'] = 'LONG'): Listing => ({ id, item, qty, unit, left });
 
@@ -114,15 +114,13 @@ describe('checkSales', () => {
     expect(d.ownerUnits).toBe(20);
   });
 
-  it('adds Umbral, a calibration factor and short notes', () => {
-    const c = withUmbral(checkSales(libro(), days(), opts), (id) => (id === TEA ? 104 : undefined));
+  it("keeps the comparison against the owner's real sales without a regional sales bound", () => {
+    const c = checkSales(libro(), days(), opts);
     const d = c.items[0]!;
-    expect(d.umbral).toBe(104);
-    expect(c.factor).toBeCloseTo(104 / 416);
-    // 416 × 0.25 = 104 < the owner's 200/day: one factor does not fit this dish.
-    expect(c.factorConsistent).toBe(0);
-    expect(checkNotes(d, c.hours)).toEqual(['early', 'above-umbral', 'strict-under']);
-    expect(checkNotes({ ...d, ownerPerDay: 500, strict: null }, 48)).toEqual(['under', 'above-umbral']);
+    expect(d.ownerPerDay).toBeGreaterThan(0);
+    expect(d.oursPerDay).toBeGreaterThan(0);
+    expect(checkNotes(d, c.hours)).toEqual(['early', 'strict-under']);
+    expect(checkNotes({ ...d, ownerPerDay: d.oursPerDay + 1, strict: null }, 48)).toEqual(['under']);
   });
 });
 
