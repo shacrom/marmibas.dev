@@ -15,6 +15,24 @@ export const TALENT_PERCENT = 50;
 export const MARKET_SHARE = 0.25;
 /** Quantity columns shown in the recipes table, in crafts (recetas). */
 export const QUANTITY_BATCHES = [100, 300, 600, 800, 1000, 1200] as const;
+/** Price differences up to this share of the usual median are treated as normal. */
+export const NOW_PRICE_NORMAL_THRESHOLD = 0.05;
+
+export type NowPriceVerdict = 'barato' | 'normal' | 'caro' | 'sin-media';
+
+/** Classify a relative price difference using the shared normal-price threshold. */
+export function nowPriceRatioVerdict(ratio: number | null): NowPriceVerdict {
+  if (ratio === null || !Number.isFinite(ratio)) return 'sin-media';
+  if (ratio <= -NOW_PRICE_NORMAL_THRESHOLD) return 'barato';
+  if (ratio >= NOW_PRICE_NORMAL_THRESHOLD) return 'caro';
+  return 'normal';
+}
+
+/** Classify a current ingredient price against its usual median (±5 % is normal). */
+export function nowPriceVerdict(current: number | null, usual: number | null): NowPriceVerdict {
+  if (current === null || current <= 0 || usual === null || usual <= 0) return 'sin-media';
+  return nowPriceRatioVerdict(current / usual - 1);
+}
 
 export interface Settings {
   /** Auction house cut as a fraction (0.05 faction house, 0.15 Blackwater). */
