@@ -144,6 +144,14 @@ h2 {
   cursor: help;
 }
 
+.planned-cost.price-barato {
+  color: #6fd38c;
+}
+
+.planned-cost.price-caro {
+  color: #f07a6e;
+}
+
 #house {
   max-width: 100%;
 }

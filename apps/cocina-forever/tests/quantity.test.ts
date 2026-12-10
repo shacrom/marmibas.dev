@@ -29,6 +29,7 @@ describe('quantityFor', () => {
     expect(q.costPerCraft).toBe(300);
     expect(q.costPerDish).toBe(200);
     expect(q.ratio).toBeCloseTo(-0.25);
+    expect(q.ingredientDetails).toEqual([{ id: 1, units: 4, cost: 600, usual: 800 }]);
     expect(q.revenue).toBe(1350);
     expect(q.profitPerDish).toBe(250);
   });
