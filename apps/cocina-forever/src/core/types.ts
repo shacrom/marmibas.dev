@@ -64,6 +64,8 @@ export interface DataPayload {
   extraNames: Record<string, ItemName>;
   /** Our own sold-per-day estimate from Blizzard's hourly snapshots, when available. */
   ownSales?: OwnSales;
+  /** Provisional market sold/day read from Forever Economy item pages. */
+  foreverEconomy?: { source: 'forever-economy'; items: Record<string, { perDay: number; at: number }> };
   /** Units listed per price (Blizzard's last snapshot), when available. */
   depth?: MarketDepth;
   /** Usual price of each ingredient over the last days, when the history has it. */

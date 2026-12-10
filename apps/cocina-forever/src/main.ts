@@ -418,6 +418,7 @@ function renderSource(): void {
 
 let rowsCache: RecipeRow[] = [];
 let hiddenDishCount = 0;
+const FOREVER_ECONOMY_TITLE = 'Ventas/día provisionales: Forever Economy (forever-economy.com), leídas una vez al día. Se sustituirán por nuestra estimación cuando esté calibrada.';
 
 const OWN_SALES_TITLE = 'Estimación propia (fotos horarias de Blizzard)';
 
@@ -430,6 +431,7 @@ function computeRows(): RecipeRow[] {
     ctx: priceContext(),
     settings: settings(),
     ownSales: data.ownSales,
+    foreverEconomySales: data.foreverEconomy?.items,
     plan: plan(),
   });
   rowsCache = allRows.filter((row) => dishPriceVisible(row.sell));
@@ -460,7 +462,7 @@ function sortValue(r: RecipeRow, key: SortKey): number | string {
     case 'publish':
       return publishAdvice(r, priceContext(), data?.trends?.items, settings())?.precio ?? -Infinity;
     case 'ownSales':
-      return r.ownSoldPerDay ?? -Infinity;
+      return r.ownSoldPerDay ?? r.soldPerDay ?? -Infinity;
     case 'make':
       return state.plan[r.product] ?? 0;
   }
@@ -699,7 +701,7 @@ function renderTable(): void {
         <td class="name">${itemLink(r.product)}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
-        <td class="num"${r.ownSoldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${OWN_SALES_TITLE}"`}>${r.ownSoldPerDay === null ? '—' : `${num(r.ownSoldPerDay, r.ownSoldPerDay < 10 ? 1 : 0)}<sup class="own-mark" aria-label="Estimación propia">◆</sup>`}</td>
+        <td class="num"${r.ownSoldPerDay === null && r.soldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${esc(r.ownSoldPerDay !== null ? OWN_SALES_TITLE : FOREVER_ECONOMY_TITLE)}"`}>${r.ownSoldPerDay === null && r.soldPerDay === null ? '—' : `${num(r.ownSoldPerDay ?? r.soldPerDay!, (r.ownSoldPerDay ?? r.soldPerDay!) < 10 ? 1 : 0)}<sup class="own-mark" aria-label="${r.ownSoldPerDay !== null ? 'Estimación propia' : 'Dato provisional de Forever Economy'}">${r.ownSoldPerDay !== null ? '◆' : '~'}</sup>`}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${plannedIngredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
@@ -782,7 +784,7 @@ function renderShopping(): void {
       <div><span>Beneficio</span><b class="${t.profit >= 0 ? 'pos' : 'neg'}">${moneyHtml(t.profit)}</b></div>
     </div>
     <div class="cards ings">${ovenIng}${ingCards}</div>
-    <p class="credit-line">Precios: escaneo del Libro de Subasta / foto de Blizzard (${data.updated ? timeLocal(data.updated) : 'sin datos'}) · <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Umbral Market</a></p>`;
+    <p class="credit-line">Precios: escaneo del Libro de Subasta / foto de Blizzard (${data.updated ? timeLocal(data.updated) : 'sin datos'}) · <a class="credit" href="${UMBRAL_HOME}" target="_blank" rel="noopener">Umbral Market</a> · Ventas/día: <a class="credit" href="https://forever-economy.com" target="_blank" rel="noopener">Forever Economy</a></p>`;
 }
 
 // ---------------------------------------------------------------- render all

@@ -260,11 +260,13 @@ export interface BuildRowsInput {
   settings: Settings;
   /** Our own sold-per-day estimate (Blizzard snapshots); used once it covers 24 h. */
   ownSales?: OwnSales | null;
+  /** Provisional public sold/day values, keyed by product id. */
+  foreverEconomySales?: Record<string, { perDay: number; at: number }>;
   /** Crafts planned per product: the units bought for them set the ingredients' auction average. */
   plan?: Map<number, number>;
 }
 
-export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales, plan }: BuildRowsInput): RecipeRow[] {
+export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales, foreverEconomySales, plan }: BuildRowsInput): RecipeRow[] {
   const oven = ahPrice(ctx.prices[OVEN_ITEM_ID], usualPrice(OVEN_ITEM_ID, ctx.trends));
   const ovenShare = oven ? ovenCostPerCraft(oven.price, settings.ovenMinutes, settings.secondsPerCraft) : 0;
   return recipes.map((recipe) => {
@@ -280,7 +282,7 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales
     const sell = ahPrice(p, usualPrice(recipe.product, ctx.trends));
     const profit = sell ? profitPerCraft(dishes, sell.price, settings.fee, cost, ovenCost) : null;
     const own = ownSoldPerDay(ownSales, recipe.product);
-    const soldPerDay = null;
+    const soldPerDay = foreverEconomySales?.[String(recipe.product)]?.perDay ?? null;
     const listed = p?.qty ?? 0;
     const limit = null;
     const crafts = null;
