@@ -29,8 +29,12 @@ describe('loadState', () => {
 
   it('defaults Tanda mínima to 20 and keeps a stored one', () => {
     expect(DEFAULT_STATE.minBatch).toBe(20);
-    (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ talent: 30 }) });
-    expect(loadState().minBatch).toBe(20);
+    const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ talent: 30 }) });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    const legacy = loadState();
+    expect(legacy.minBatch).toBe(20);
+    expect(legacy).not.toHaveProperty('talent');
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).not.toHaveProperty('talent');
     (globalThis as { localStorage?: unknown }).localStorage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ minBatch: 50 }) });
     expect(loadState().minBatch).toBe(50);
   });

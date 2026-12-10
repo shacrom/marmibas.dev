@@ -173,7 +173,6 @@ function icon(id: number, size: 'sm' | 'lg' = 'sm'): string {
 
 function settings(): Settings {
   return {
-    talent: state.talent,
     fee: feeFor(state.faction),
     share: state.sharePercent / 100,
     maxPerDish: state.maxPerDish,
@@ -394,10 +393,9 @@ function renderHeader(): void {
     <details id="settings" class="settings recipe-only" ${settingsOpen ? 'open' : ''}>
       <summary>⚙️ Ajustes</summary>
       <div class="ctl-row">
-        ${numField('talent', 'Talento %', 'Legado Maestro cocinero: 10 % por rango de sacar un plato extra', state.talent, 'min="0" max="50" step="10"')}
         ${numField('share', 'Cuota %', 'Parte de lo que se vende al día que quieres cubrir', state.sharePercent, 'min="1" max="100"')}
         ${numField('maxPerDish', 'Máx. recetas/plato', 'Ventas/día: sin datos fiables; no hay límite automático todavía', state.maxPerDish, 'min="1" max="10000" placeholder="auto"')}
-        ${numField('minCrafts', 'Recetas mín.', '✨ Sugerir propone al menos estas recetas de cada plato (con el talento dan más platos), y solo si siguen dejando beneficio a esa cantidad', state.minCrafts, 'min="1" max="100000" step="1"')}
+        ${numField('minCrafts', 'Recetas mín.', '✨ Sugerir propone al menos estas recetas de cada plato (con el talento al 50 % dan más platos), y solo si siguen dejando beneficio a esa cantidad', state.minCrafts, 'min="1" max="100000" step="1"')}
         ${numField('minSoldPerDay', 'Ventas mín./día', '✨ Sugerir no puede filtrar por ventas mientras no haya una cifra fiable', state.minSoldPerDay, 'min="0" max="1000000" step="1"')}
         ${numField('budgetGold', 'Oro máx.', 'Presupuesto de ✨ Sugerir en oro. Vacío = sin límite', state.budgetGold, 'min="0.01" max="1000000" step="0.01" placeholder="sin límite"')}
         ${numField('ovenMinutes', 'Horno min', 'Minutos que dura el Horno de hierro puesto', state.ovenMinutes, 'min="1" max="60"')}
@@ -557,7 +555,7 @@ function tickedTotalFoot(): string {
 }
 
 const COST_TITLE =
-  'Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento. Con «Hacer», cada ingrediente de subasta cuenta la media de las unidades más baratas que necesitas comprar';
+  'Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento al 50 %. Con «Hacer», cada ingrediente de subasta cuenta la media de las unidades más baratas que necesitas comprar';
 const BREAKEVEN_TITLE = 'Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta';
 
 function profitClass(p: number | null): string {
@@ -947,8 +945,7 @@ function renderStats(): void {
   const talent =
     s.talent.average === null
       ? '<p class="muted">Talento medido: sin recetas fabricadas todavía.</p>'
-      : `<p>Talento medido: <b>${num(s.talent.average * 100, 0)} %</b> <small class="muted">(${s.talent.samples} recetas)</small>
-         <button id="useTalent" class="btn" type="button" data-talent="${Math.round(Math.min(50, Math.max(0, s.talent.average * 100)))}">Usar este talento</button></p>`;
+      : `<p>Talento medido: <b>${num(s.talent.average * 100, 0)} %</b> <small class="muted">(${s.talent.samples} recetas)</small></p>`;
   const rows = s.dishes
     .map(
       (d) => `<tr>
@@ -1089,7 +1086,7 @@ function profitOptions(o: StatsOptions): ProfitOptions {
     marketPrice: o.marketPrice,
     recipeOf: (id) => {
       const r = recipes.get(id);
-      return r ? { reagents: r.reagents, dishesPerCraft: dishesPerCraft(r.qty, r.qty, state.talent) } : undefined;
+      return r ? { reagents: r.reagents, dishesPerCraft: dishesPerCraft(r.qty, r.qty) } : undefined;
     },
     appNames: o.appNames,
     nameOf: o.nameOf,
@@ -1572,7 +1569,6 @@ function numberInput(id: string, value: string): void {
   const v = Number(value);
   if (!Number.isFinite(v)) return;
   const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
-  if (id === 'talent') state.talent = clamp(v, 0, 50);
   if (id === 'share') state.sharePercent = clamp(v, 1, 100);
   if (id === 'minCrafts') state.minCrafts = clamp(Math.floor(v), 1, 100000);
   if (id === 'minSoldPerDay') state.minSoldPerDay = clamp(Math.floor(v), 0, 1_000_000);
@@ -1700,11 +1696,6 @@ function bind(): void {
         confirmClear = false;
         void clearHistory();
         flash = 'Historial del Libro de Subasta borrado';
-        renderAll();
-      } else if (t.id === 'useTalent') {
-        state.talent = Number(t.dataset.talent);
-        flash = `Talento puesto a ${state.talent} %`;
-        persist();
         renderAll();
       }
     });

@@ -7,6 +7,7 @@ import {
   craftsPerOven,
   DEFAULT_SETTINGS,
   dishesPerCraft,
+  TALENT_PERCENT,
   feeFor,
   isOutlier,
   ovenCostPerCraft,
@@ -31,8 +32,7 @@ import {
   type PriceContext,
 } from '../src/core/calc.js';
 
-/** The fixtures below were written for the 40 % talent; the default is now 50 %. */
-const SETTINGS = { ...DEFAULT_SETTINGS, talent: 40 };
+const SETTINGS = { ...DEFAULT_SETTINGS };
 import type { ItemPrice, Recipe } from '../src/core/types.js';
 
 const price = (minp: number, qty = 1000): ItemPrice => ({
@@ -54,9 +54,10 @@ const recipe = (product: number, reagents: [number, number][], qty = 1): Recipe 
 });
 
 describe('basic formulas', () => {
-  it('dishes per craft = (min+max)/2 + talent/100', () => {
-    expect(dishesPerCraft(1, 1, 40)).toBeCloseTo(1.4);
-    expect(dishesPerCraft(1, 2, 0)).toBe(1.5);
+  it('uses the fixed 50 % talent in every dishes-per-craft calculation', () => {
+    expect(TALENT_PERCENT).toBe(50);
+    expect(dishesPerCraft(1, 1)).toBeCloseTo(1.5);
+    expect(dishesPerCraft(1, 2)).toBe(2);
   });
 
   it('fees: 5 % faction houses, 15 % Blackwater', () => {
@@ -169,8 +170,8 @@ describe('rows, suggest and shopping list', () => {
     const r200 = rows.find((r) => r.product === 200);
     expect(r100?.ovenCost).toBe(0);
     expect(r200?.ovenCost).toBe(30);
-    expect(r100?.profit).toBeCloseTo(1.4 * 1000 * 0.95 - 100);
-    expect(r200?.profit).toBeCloseTo(1.4 * 3000 * 0.95 - 200 - 30);
+    expect(r100?.profit).toBeCloseTo(1.5 * 1000 * 0.95 - 100);
+    expect(r200?.profit).toBeCloseTo(1.5 * 3000 * 0.95 - 200 - 30);
   });
 
   it('suggests nothing when market sales are unknown', () => {
@@ -281,7 +282,7 @@ describe('rows, suggest and shopping list', () => {
     expect(reagent).not.toHaveProperty('have');
     expect(list.ovens).toMatchObject({ needed: 2, buy: 2, hours: 2 });
     expect(list.totals.spend).toBe(31000 + 6000);
-    expect(list.totals.dishes).toBeCloseTo(160 * 1.4);
+    expect(list.totals.dishes).toBeCloseTo(160 * 1.5);
   });
 
   it('subtracts owned reagent stock before repricing the shopping list', () => {
@@ -297,7 +298,7 @@ describe('rows, suggest and shopping list', () => {
     expect(list.ingredients.find((i) => i.id === 1)).toMatchObject({ need: 10, buy: 10, cost: 1000 });
     expect(list.ovens).toMatchObject({ needed: 0, buy: 0 });
     expect(list.totals.spend).toBe(1000);
-    expect(list.totals.dishes).toBeCloseTo(10 * 1.4);
+    expect(list.totals.dishes).toBeCloseTo(10 * 1.5);
   });
 
   it('an unticked plan and a ticked recipe without crafts add nothing', () => {
@@ -357,17 +358,17 @@ describe('fillPlan («Hacer» para todas)', () => {
 });
 
 describe('Coste/plato y Vender desde', () => {
-  // Trucha de cabeza de mitril: 1 cruda (129c) -> 1,4 platos con el talento del 40 %.
-  const trucha = { cost: 129, ovenCost: 0, dishes: 1.4, complete: true };
+  // Trucha de cabeza de mitril: 1 cruda (129c) -> 1,5 platos con el talento al 50 %.
+  const trucha = { cost: 129, ovenCost: 0, dishes: 1.5, complete: true };
   it('reparte el coste (y el horno) entre los platos que salen', () => {
-    expect(costPerDish(trucha)).toBeCloseTo(92.14, 2);
+    expect(costPerDish(trucha)).toBeCloseTo(86, 2);
     expect(costPerDish({ cost: 100, ovenCost: 40, dishes: 2, complete: true })).toBe(70);
   });
   it('el precio mínimo cubre el coste tras la comisión y se redondea hacia arriba', () => {
-    expect(breakEvenPrice(trucha, 0.05)).toBe(97);
+    expect(breakEvenPrice(trucha, 0.05)).toBe(91);
     const min = breakEvenPrice(trucha, 0.05) as number;
-    expect(profitPerCraft(1.4, min, 0.05, 129, 0)).toBeGreaterThanOrEqual(0);
-    expect(profitPerCraft(1.4, min - 1, 0.05, 129, 0)).toBeLessThan(0);
+    expect(profitPerCraft(1.5, min, 0.05, 129, 0)).toBeGreaterThanOrEqual(0);
+    expect(profitPerCraft(1.5, min - 1, 0.05, 129, 0)).toBeLessThan(0);
   });
   it('sin coste completo o sin platos no da precio', () => {
     expect(costPerDish({ ...trucha, complete: false })).toBeNull();

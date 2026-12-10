@@ -15,6 +15,7 @@ import {
   worthAt,
   WORTH_BATCHES,
   OVEN_ITEM_ID,
+  TALENT_PERCENT,
   type RecipeRow,
   type Settings,
 } from '../src/core/calc.js';
@@ -120,7 +121,6 @@ function compact<T extends object>(o: T): T {
 export function buildAddonData({ payload, state, staticData, now }: AddonInput): AddonData {
   const s = ownerSettings(state);
   const settings: Settings = {
-    talent: s.talent,
     fee: feeFor(s.faction),
     share: s.sharePercent / 100,
     maxPerDish: s.maxPerDish,
@@ -250,7 +250,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     generado: now,
     precios: pricesAt,
     casa: { region: payload.region, reglas: payload.ruleset ?? s.ruleset, faccion: payload.faction, id: payload.house },
-    ajustes: { talento: settings.talent, comision: settings.fee },
+    ajustes: { talento: TALENT_PERCENT, comision: settings.fee },
     items,
     recetas,
     sugerencia: Object.fromEntries(picks),

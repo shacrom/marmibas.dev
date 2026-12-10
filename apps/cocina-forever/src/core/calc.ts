@@ -8,12 +8,12 @@ import { MIN_SAMPLES, recipeIngredientsVerdict } from './trends.js';
 import type { ItemPrice, Recipe, TrendPoint } from './types.js';
 
 export const OVEN_ITEM_ID = 279982;
+/** Fixed Master Chef talent chance to produce one extra dish. */
+export const TALENT_PERCENT = 50;
 /** Share of a dish's daily market sales one seller can realistically take. */
 export const MARKET_SHARE = 0.25;
 
 export interface Settings {
-  /** Master Chef legacy talent, percent (0–50). */
-  talent: number;
   /** Auction house cut as a fraction (0.05 faction house, 0.15 Blackwater). */
   fee: number;
   /** Share of the daily sales we aim to cover, fraction (0.10 = 10 %). */
@@ -27,7 +27,6 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  talent: 50,
   fee: 0.05,
   share: 0.1,
   maxPerDish: null,
@@ -40,9 +39,9 @@ export function feeFor(faction: string): number {
   return faction === 'neutral' ? 0.15 : 0.05;
 }
 
-/** Dishes per craft: average of min and max plus the talent's chance of one extra. */
-export function dishesPerCraft(min: number, max: number, talentPercent: number): number {
-  return (min + max) / 2 + talentPercent / 100;
+/** Dishes per craft: average of min and max plus the fixed chance of one extra. */
+export function dishesPerCraft(min: number, max: number): number {
+  return (min + max) / 2 + TALENT_PERCENT / 100;
 }
 
 /** Crafts one oven allows while it stands. */
@@ -263,7 +262,7 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales
     // Known entries without yields (min/max 0) fall back to the recipe's listed quantity.
     const min = k && k.min > 0 ? k.min : recipe.qty;
     const max = k && k.max > 0 ? k.max : recipe.qty;
-    const dishes = dishesPerCraft(min, max, settings.talent);
+    const dishes = dishesPerCraft(min, max);
     const needsOven = ovenRecipes.has(recipe.product);
     const { cost, complete } = recipeCost(recipe.reagents, ctx, plan?.get(recipe.product) ?? 1);
     const ovenCost = needsOven ? ovenShare : 0;
