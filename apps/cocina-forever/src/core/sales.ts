@@ -39,6 +39,13 @@ export interface Listing {
 /** [units sold, copper traded, sale events, units gone unsold (expired or cancelled)] */
 export type SaleCell = [units: number, copper: number, events: number, expired: number];
 
+/** Additional per-item unit counts collected beside the base and existing strict series. */
+export interface SalesVariants {
+  cheaperFirst?: Map<number, number>;
+  cheaperFirstStrict?: Map<number, number>;
+  shrinkOnly?: Map<number, number>;
+}
+
 /** Share of listed units that defines an item's floor price. */
 export const FLOOR_SHARE = 0.1;
 /** A vanished listing counts as bought only up to this multiple of the floor price. */
@@ -134,11 +141,20 @@ export function diffListings(
   prev: Listing[],
   next: Listing[],
   stats: DiffStats = emptyStats(),
-  strict?: Map<number, number>
+  strict?: Map<number, number>,
+  variants: SalesVariants = {}
 ): Map<number, SaleCell> {
   const now = new Map(next.map((l) => [l.id, l]));
   const before = new Set(prev.map((l) => l.id));
   const floor = floorPrices(prev);
+  const persistedByItem = new Map<number, Listing[]>();
+  for (const p of prev) {
+    const n = now.get(p.id);
+    if (!n || n.qty !== p.qty) continue;
+    const list = persistedByItem.get(p.item);
+    if (list) list.push(p);
+    else persistedByItem.set(p.item, [p]);
+  }
   // New listings by content: a vanished listing with an identical new twin was relisted (or
   // re-identified by Blizzard), not bought.
   const twins = new Map<string, number>();
@@ -183,6 +199,12 @@ export function diffListings(
         const sold = p.qty - n.qty;
         add(out, p.item, sold, sold * p.unit, 1, 0);
         addStrict(p.item, sold);
+        const shrink = variants.shrinkOnly;
+        if (shrink) shrink.set(p.item, (shrink.get(p.item) ?? 0) + sold);
+        const cheaper = variants.cheaperFirst;
+        if (cheaper) cheaper.set(p.item, (cheaper.get(p.item) ?? 0) + sold);
+        const cheaperStrict = variants.cheaperFirstStrict;
+        if (cheaperStrict) cheaperStrict.set(p.item, (cheaperStrict.get(p.item) ?? 0) + sold);
         stats.soldShrunk += sold;
       }
     }
@@ -200,6 +222,24 @@ export function diffListings(
       const n = pool.get(k) ?? 0;
       if (n > 0) pool.set(k, n - 1);
       else addStrict(b.item, b.qty);
+    }
+  }
+  // The variants preserve the base eligibility rules (cheap, non-SHORT, no identical twin),
+  // then apply their own explanations for a vanished stack.
+  const boughtIds = new Set(bought.map((b) => b.id));
+  const newSameSize = new Set<string>();
+  for (const l of next) if (!before.has(l.id)) newSameSize.add(`${l.item}:${l.qty}`);
+  for (const p of prev) {
+    if (now.has(p.id) || !boughtIds.has(p.id)) continue;
+    const cheaperPersisted = (persistedByItem.get(p.item) ?? []).some((l) => l.unit > 0 && p.unit > l.unit);
+    if (!cheaperPersisted) {
+      const m = variants.cheaperFirst;
+      if (m) m.set(p.item, (m.get(p.item) ?? 0) + p.qty);
+    }
+    const sameSizeNew = newSameSize.has(`${p.item}:${p.qty}`);
+    if (!cheaperPersisted && !sameSizeNew) {
+      const m = variants.cheaperFirstStrict;
+      if (m) m.set(p.item, (m.get(p.item) ?? 0) + p.qty);
     }
   }
   return out;
@@ -220,6 +260,12 @@ export interface HouseDay {
    */
   strictSecs?: Record<string, number>;
   strict?: Record<string, Record<string, number>>;
+  /** Cheaper-first, its same-size-relist correction, and shrink-only, with independent coverage. */
+  variants?: {
+    cheaperFirst?: { secs: Record<string, number>; items: Record<string, Record<string, number>> };
+    cheaperFirstStrict?: { secs: Record<string, number>; items: Record<string, Record<string, number>> };
+    shrinkOnly?: { secs: Record<string, number>; items: Record<string, Record<string, number>> };
+  };
 }
 
 export interface SalesDay {
@@ -240,7 +286,8 @@ export function addInterval(
   snapshot: number,
   seconds: number,
   cells: Map<number, SaleCell>,
-  strict?: Map<number, number>
+  strict?: Map<number, number>,
+  variants: SalesVariants = {}
 ): boolean {
   const h = (doc.houses[house] ??= { snaps: [], secs: {}, items: {} });
   if (h.snaps.includes(snapshot)) return false;
@@ -259,6 +306,17 @@ export function addInterval(
     for (const [item, n] of strict) {
       if (n <= 0) continue;
       const hours = (units[item] ??= {});
+      hours[hour] = (hours[hour] ?? 0) + n;
+    }
+  }
+  for (const key of ['cheaperFirst', 'cheaperFirstStrict', 'shrinkOnly'] as const) {
+    const units = variants[key];
+    if (!units) continue;
+    const series = ((h.variants ??= {})[key] ??= { secs: {}, items: {} });
+    series.secs[hour] = (series.secs[hour] ?? 0) + seconds;
+    for (const [item, n] of units) {
+      if (n <= 0) continue;
+      const hours = (series.items[item] ??= {});
       hours[hour] = (hours[hour] ?? 0) + n;
     }
   }

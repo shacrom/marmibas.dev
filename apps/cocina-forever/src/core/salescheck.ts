@@ -43,6 +43,13 @@ export interface StrictCheck {
   hoursUnder: number;
 }
 
+export interface VariantCheck {
+  /** Units per day over this variant's own covered hours. */
+  perDay: number;
+  units: number;
+  hours: number;
+}
+
 export interface DishCheck {
   id: number;
   /** The owner's units sold in the covered intervals, and per day of coverage. */
@@ -60,6 +67,12 @@ export interface DishCheck {
   unitsMissed: number;
   /** Stricter candidate count, null when no hour of the window has it yet. */
   strict: StrictCheck | null;
+  /** Private candidate rates; null means that variant has no coverage in the window. */
+  variants: {
+    cheaperFirst: VariantCheck | null;
+    cheaperFirstStrict: VariantCheck | null;
+    shrinkOnly: VariantCheck | null;
+  };
 }
 
 export interface SalesCheck {
@@ -100,6 +113,11 @@ interface Interval {
 interface Bucket {
   secs: number;
   strictSecs: number | null;
+  variantSecs: {
+    cheaperFirst: number | null;
+    cheaperFirstStrict: number | null;
+    shrinkOnly: number | null;
+  };
   day: string;
   hour: string;
 }
@@ -122,7 +140,17 @@ function intervals(days: SalesDay[], house: number, from: number, now: number): 
       const bucket = `${doc.day}|${hour}`;
       snaps.push({ t: s, bucket, alone: perHour.get(hour) === 1, secs: h.secs[hour] ?? 0 });
       if (!buckets.has(bucket)) {
-        buckets.set(bucket, { secs: h.secs[hour] ?? 0, strictSecs: h.strictSecs?.[hour] ?? null, day: doc.day, hour });
+        buckets.set(bucket, {
+          secs: h.secs[hour] ?? 0,
+          strictSecs: h.strictSecs?.[hour] ?? null,
+          variantSecs: {
+            cheaperFirst: h.variants?.cheaperFirst?.secs[hour] ?? null,
+            cheaperFirstStrict: h.variants?.cheaperFirstStrict?.secs[hour] ?? null,
+            shrinkOnly: h.variants?.shrinkOnly?.secs[hour] ?? null,
+          },
+          day: doc.day,
+          hour,
+        });
       }
     }
   }
@@ -201,9 +229,11 @@ export function checkSales(libro: Pick<Libro, 'ventas' | 'nombres' | 'personajes
 
   let secs = 0;
   let strictSecs = 0;
+  const variantSecs = { cheaperFirst: 0, cheaperFirstStrict: 0, shrinkOnly: 0 };
   for (const b of buckets.values()) {
     secs += b.secs;
     strictSecs += b.strictSecs ?? 0;
+    for (const key of Object.keys(variantSecs) as (keyof typeof variantSecs)[]) variantSecs[key] += b.variantSecs[key] ?? 0;
   }
   const perDay = (n: number, s: number) => (s > 0 ? (n * DAY) / s : 0);
   const items: DishCheck[] = [];
@@ -216,6 +246,7 @@ export function checkSales(libro: Pick<Libro, 'ventas' | 'nombres' | 'personajes
     let strictUnits = 0;
     let ownerStrict = 0;
     let strictUnder = 0;
+    const variantUnits = { cheaperFirst: 0, cheaperFirstStrict: 0, shrinkOnly: 0 };
     for (const [key, b] of buckets) {
       const doc = days.find((d) => d.day === b.day)?.houses[o.house];
       const ours = doc?.items[id]?.[b.hour]?.[0] ?? 0;
@@ -235,6 +266,10 @@ export function checkSales(libro: Pick<Libro, 'ventas' | 'nombres' | 'personajes
         ownerStrict += mine;
         if (mine > strict) strictUnder++;
       }
+      for (const variant of Object.keys(variantUnits) as (keyof typeof variantUnits)[]) {
+        if (b.variantSecs[variant] === null) continue;
+        variantUnits[variant] += doc?.variants?.[variant]?.items[id]?.[b.hour] ?? 0;
+      }
     }
     if (ownerUnits <= 0) continue;
     items.push({
@@ -251,6 +286,11 @@ export function checkSales(libro: Pick<Libro, 'ventas' | 'nombres' | 'personajes
         strictSecs > 0
           ? { perDay: perDay(strictUnits, strictSecs), ownerPerDay: perDay(ownerStrict, strictSecs), hours: strictSecs / 3600, hoursUnder: strictUnder }
           : null,
+      variants: {
+        cheaperFirst: variantSecs.cheaperFirst > 0 ? { units: variantUnits.cheaperFirst, perDay: perDay(variantUnits.cheaperFirst, variantSecs.cheaperFirst), hours: variantSecs.cheaperFirst / 3600 } : null,
+        cheaperFirstStrict: variantSecs.cheaperFirstStrict > 0 ? { units: variantUnits.cheaperFirstStrict, perDay: perDay(variantUnits.cheaperFirstStrict, variantSecs.cheaperFirstStrict), hours: variantSecs.cheaperFirstStrict / 3600 } : null,
+        shrinkOnly: variantSecs.shrinkOnly > 0 ? { units: variantUnits.shrinkOnly, perDay: perDay(variantUnits.shrinkOnly, variantSecs.shrinkOnly), hours: variantSecs.shrinkOnly / 3600 } : null,
+      },
     });
   }
   items.sort((a, b) => b.ownerUnits - a.ownerUnits || a.id - b.id);

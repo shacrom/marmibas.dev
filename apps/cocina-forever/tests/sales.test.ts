@@ -52,6 +52,44 @@ describe('diffListings', () => {
     expect(out.get(200)).toEqual([8, 120, 1, 0]);
   });
 
+  it('lets a cheaper unchanged listing block a dearer vanished listing in cheaper-first', () => {
+    const cheaper = new Map<number, number>();
+    const cheaperStrict = new Map<number, number>();
+    const shrinkOnly = new Map<number, number>();
+    const prev = [L(1, 7, 100, 10), L(2, 7, 1, 12)];
+    const next = [L(1, 7, 100, 10)];
+    const out = diffListings(prev, next, emptyStats(), undefined, { cheaperFirst: cheaper, cheaperFirstStrict: cheaperStrict, shrinkOnly });
+    expect(out.get(7)?.[0]).toBe(1); // base stays unchanged
+    expect(cheaper.get(7) ?? 0).toBe(0);
+    expect(cheaperStrict.get(7) ?? 0).toBe(0);
+    expect(shrinkOnly.get(7) ?? 0).toBe(0);
+  });
+
+  it('C + estricta also treats a new same-size listing as a relist', () => {
+    const cheaper = new Map<number, number>();
+    const cheaperStrict = new Map<number, number>();
+    diffListings([L(1, 8, 20, 50)], [L(10, 8, 20, 45)], emptyStats(), undefined, {
+      cheaperFirst: cheaper,
+      cheaperFirstStrict: cheaperStrict,
+    });
+    expect(cheaper.get(8)).toBe(20);
+    expect(cheaperStrict.get(8) ?? 0).toBe(0);
+  });
+
+  it('counts shrinking stacks in all three variants while shrink-only ignores vanished listings', () => {
+    const cheaper = new Map<number, number>();
+    const cheaperStrict = new Map<number, number>();
+    const shrinkOnly = new Map<number, number>();
+    diffListings([L(1, 200, 20, 15), L(2, 200, 1, 15)], [L(1, 200, 12, 15)], emptyStats(), undefined, {
+      cheaperFirst: cheaper,
+      cheaperFirstStrict: cheaperStrict,
+      shrinkOnly,
+    });
+    expect(cheaper.get(200)).toBe(9);
+    expect(cheaperStrict.get(200)).toBe(9);
+    expect(shrinkOnly.get(200)).toBe(8);
+  });
+
   it('treats a vanished listing with an identical new twin as relisted, once per twin', () => {
     const stats = emptyStats();
     const out = diffListings([L(1, 8, 20, 50), L(2, 8, 20, 50)], [L(10, 8, 20, 50)], stats);
@@ -90,6 +128,21 @@ describe('daily buckets and estimates', () => {
     expect(addInterval(doc, 110, t0, 3600, new Map([[5, [4, 40, 2, 1]]]))).toBe(false);
     expect(doc.houses[110]?.secs['10']).toBe(3600);
     expect(doc.houses[110]?.items['5']?.['10']).toEqual([4, 40, 2, 1]);
+  });
+
+  it('stores each variant with its own item units and covered seconds', () => {
+    const doc = emptySalesDay('2026-12-01');
+    const t = Date.parse('2026-12-01T10:17:00Z') / 1000;
+    addInterval(doc, 110, t, 1800, new Map(), undefined, {
+      cheaperFirst: new Map([[5, 3]]),
+      cheaperFirstStrict: new Map([[5, 2]]),
+      shrinkOnly: new Map([[5, 1]]),
+    });
+    expect(doc.houses[110]?.variants).toEqual({
+      cheaperFirst: { secs: { 10: 1800 }, items: { 5: { 10: 3 } } },
+      cheaperFirstStrict: { secs: { 10: 1800 }, items: { 5: { 10: 2 } } },
+      shrinkOnly: { secs: { 10: 1800 }, items: { 5: { 10: 1 } } },
+    });
   });
 
   it('turns covered hours into per-day rates and profiles', () => {
