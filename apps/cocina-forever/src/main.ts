@@ -46,7 +46,6 @@ import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml, moneyLabel } from './core/money.js';
-import { KNOWN_VENDOR_PRICES } from './core/vendor.js';
 import { CHECK_MIN_HOURS, checkNotes, type CheckNote, type SalesCheck } from './core/salescheck.js';
 import type { PriceSource } from './core/scan.js';
 import { applyScan as applyLibroScan } from './core/game-scan.js';
@@ -188,6 +187,7 @@ function priceContext(): PriceContext {
     recipes: data?.recipes ?? [],
     trends: data?.trends?.items,
     staticItems: STATIC_DATA.items,
+    mercader: ownerUser ? libro.mercader : undefined,
     includeKnownVendorPrices: true,
   });
   priceSources = sources;
@@ -199,6 +199,15 @@ function priceContext(): PriceContext {
     if (item.t >= (data?.updated ?? 0) && item.t <= now && now - item.t < 6 * 3600 && item.min > 0) priceSources[id] = 'scan';
   }
   return applied.ctx;
+}
+
+function vendorPriceTitle(ctx: PriceContext, id: number): string {
+  const source = ctx.vendorSources?.[String(id)];
+  if (source?.kind === 'read') {
+    return `precio del mercader leído en el juego (${source.npc || 'mercader desconocido'}, ${dateLocal(source.t)})`;
+  }
+  if (source?.kind === 'known') return 'precio real del mercader';
+  return 'estimado';
 }
 
 /**
@@ -819,17 +828,13 @@ function renderShopping(): void {
   const ingredients = [...list.ingredients].sort((a, b) => b.cost - a.cost);
   const ingCards = ingredients
     .map((i) => {
-      const vendorPriceTitle = i.unit?.where !== 'vendor'
-        ? ''
-        : KNOWN_VENDOR_PRICES[i.id] !== undefined
-          ? 'Precio real del mercader (leído en juego el 10/12/2026)'
-          : 'Precio estimado del mercader (4 × precio de venta del objeto)';
+      const vendorTitle = i.unit?.where === 'vendor' ? vendorPriceTitle(ctx, i.id) : '';
       return `<div class="card ing">
         ${icon(i.id, 'lg')}
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
           <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted"><span${vendorPriceTitle ? ` title="${esc(vendorPriceTitle)}"` : ''}>${moneyHtml(i.unit?.price)}/u</span>${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''}</div>
+          <div class="muted"><span${vendorTitle ? ` title="${esc(vendorTitle)}"` : ''}>${moneyHtml(i.unit?.price)}/u</span>${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''}</div>
         </div>
         <div class="ing-cost">${moneyHtml(i.cost)}</div>
       </div>`;
@@ -1271,7 +1276,7 @@ function renderMaterials(): void {
     .map((r) => {
       const v = r.verdict;
       const status = r.vendor
-        ? '<span class="tag">Vendedor</span>'
+        ? `<span class="tag" title="${esc(vendorPriceTitle(ctx, r.id))}">Vendedor</span>`
         : `<span class="tag price-${v.status}" title="${
             v.ref === null ? 'Aún no hay lecturas de su precio' : `Comparado con su precio habitual (${v.samples} lecturas)`
           }">${VERDICT_LABEL[v.status]}</span>${v.ratio !== null ? ` <small>${ratioText(v.ratio)}</small>` : ''}`;
@@ -1279,7 +1284,7 @@ function renderMaterials(): void {
       return `<tr>
         <td class="name">${icon(r.id)} ${itemLink(r.id)}</td>
         <td>${status}</td>
-        <td class="num">${r.vendor ? money(r.vendor) : r.current !== null ? money(r.current) : '—'}</td>
+        <td class="num"${r.vendor ? ` title="${esc(vendorPriceTitle(ctx, r.id))}"` : ''}>${r.vendor ? money(r.vendor) : r.current !== null ? money(r.current) : '—'}</td>
         <td class="num">${r.units ? `${num(r.units)} u.` : '<span class="muted">—</span>'}</td>
         <td class="num">${r.vendor ? '—' : r.bulk ? `${money(Math.round(r.bulk.avg))}${r.bulk.short ? ' <small class="neg" title="No hay tantas a la venta">faltan</small>' : ''}` : '—'}</td>
         <td class="num">${r.vendor ? '—' : v.ref !== null ? `${money(v.ref)}${v.samples < SOLID_SAMPLES ? ` <small class="muted" title="Solo ${v.samples} lecturas: se irá afinando">pocos datos</small>` : ''}` : '—'}</td>

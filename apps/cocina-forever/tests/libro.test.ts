@@ -76,6 +76,16 @@ describe('parseLibro', () => {
     expect(libro.escaneo?.items['100']?.e).toEqual([{ precio: 15, cant: 3 }, { precio: 18, cant: 5 }]);
     expect(stockTotals(libro.stock).get(100)).toEqual({ total: 9, bolsas: 2, banco: 3, correo: 0, subasta: 4, pjs: ['Ana-R'] });
   });
+
+  it('parses vendor readings and ignores invalid entries', () => {
+    const libro = parseLibro(`LibroDeSubastaDB = { ["mercader"] = {
+      ["159"] = { ["p"] = 92, ["q"] = 20, ["t"] = 200, ["npc"] = "Emrul", ["pj"] = "Ana-R" },
+      ["2688"] = { ["p"] = 0, ["q"] = 1, ["t"] = 200, ["pj"] = "Ana-R" },
+      ["bad"] = { ["p"] = 10, ["q"] = 1, ["t"] = 200, ["pj"] = "Ana-R" },
+      ["2689"] = "invalid",
+    } }`);
+    expect(libro.mercader).toEqual({ 159: { p: 92, q: 20, t: 200, npc: 'Emrul', pj: 'Ana-R' } });
+  });
 });
 
 describe('mergeLibro', () => {
@@ -124,6 +134,21 @@ describe('mergeLibro', () => {
     expect(entryKey('ventas', v)).toBe('ventas|Shacrom-Tocaeggs|1796752897|274971|280|255764');
     const p = real().publicadas[0]!;
     expect(entryKey('publicadas', p)).toBe('publicadas|Shacrom-Tocaeggs|1796755162|3858|3|959');
+  });
+
+  it('merges mercader readings by item and keeps the newest timestamp', () => {
+    const stored = emptyLibro();
+    stored.mercader['159'] = { p: 50, q: 10, t: 100, npc: 'Viejo', pj: 'A-R' };
+    stored.mercader['1179'] = { p: 40, q: 10, t: 150, pj: 'A-R' };
+    const incoming = emptyLibro();
+    incoming.mercader['159'] = { p: 200, q: 10, t: 200, npc: 'Nuevo', pj: 'B-R' };
+    incoming.mercader['1179'] = { p: 10, q: 10, t: 120, pj: 'B-R' };
+    incoming.mercader['2688'] = { p: 75, q: 3, t: 180, npc: 'Nuevo', pj: 'B-R' };
+    expect(mergeLibro(stored, incoming).libro.mercader).toEqual({
+      '159': { p: 200, q: 10, t: 200, npc: 'Nuevo', pj: 'B-R' },
+      '1179': { p: 40, q: 10, t: 150, pj: 'A-R' },
+      '2688': { p: 75, q: 3, t: 180, npc: 'Nuevo', pj: 'B-R' },
+    });
   });
 });
 
