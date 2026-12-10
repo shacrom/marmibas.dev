@@ -557,7 +557,7 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const tip = `<div class="tip-head">${dot} Ingredientes ${word} <b>${pctTxt}</b></div>
     <table class="tip-table"><thead><tr><th>Ingrediente</th><th class="num">Ahora</th><th class="num">Habitual</th><th></th></tr></thead><tbody>${rows}</tbody>
     <tfoot><tr><td>Una receta</td><td class="num">${moneyHtml(nowCost)}</td><td class="num">${moneyHtml(usualCost)}</td><td class="num">${tipDiff(v.ratio, false)}</td></tr></tfoot></table>
-    <p class="tip-note">${v.status === 'barato' ? 'Buen momento para comprar.' : v.status === 'caro' ? 'Si puedes, espera para comprar: ✨ Sugerir no recomienda esta receta.' : 'Están a su precio de siempre.'} Habitual = mediana del precio mínimo en esta subasta, leído cada hora.</p>`;
+    <p class="tip-note">${v.status === 'barato' ? 'Buen momento para comprar.' : v.status === 'caro' ? 'Si puedes, espera para comprar.' : 'Están a su precio de siempre.'} Habitual = mediana del precio mínimo en esta subasta, leído cada hora.</p>`;
   return `<small class="ingr price-${v.status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
 }
 
@@ -584,7 +584,7 @@ function sellHtml(r: RecipeRow): string {
   const range = trend[5] >= SOLID_SAMPLES ? `${moneyHtml(trend[1])} – ${moneyHtml(trend[2])}` : '<span class="muted">pocos datos</span>';
   const advice =
     ratio >= 1.1
-      ? 'Buen momento para vender. ✨ Sugerir calcula con el precio habitual: a este precio puede que no se venda todo.'
+      ? 'Buen momento para vender.'
       : ratio <= 0.9
         ? 'Mal momento para vender: si puedes, espera a que suba.'
         : 'Se vende a su precio de siempre.';
@@ -753,7 +753,7 @@ function renderShopping(): void {
   const el = $('#shopping');
   if (!data || plan().size === 0) {
     lastList = null;
-    el.innerHTML = `<h2>Lista de la compra</h2><p class="empty">Escribe cuántas recetas quieres hacer en la columna «Hacer» o pulsa <b>✨ Sugerir</b>.</p>`;
+    el.innerHTML = `<h2>Lista de la compra</h2><p class="empty">Escribe cuántas recetas quieres hacer en la columna «Hacer».</p>`;
     return;
   }
   const p = shoppingPlan();
