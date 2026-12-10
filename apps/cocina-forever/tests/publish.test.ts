@@ -10,7 +10,7 @@ function row(over: Partial<RecipeRow> = {}): RecipeRow {
   return {
     recipe: { recipe: null, spell: product, name: 'Tea', product, qty: 1, reagents: [], taughtBy: [], skill: 1 },
     product, known: true, oven: false, dishes: 1, cost: 10, complete: true, ovenCost: 0,
-    sell: { price: 1000, outlier: false }, profit: 940, soldPerDay: 100, ownSoldPerDay: null,
+    sell: { price: 1000, outlier: false }, mediaPrice: null, nowProfit: 940, profit: 940, soldPerDay: 100, ownSoldPerDay: null,
     listed: 100, stockDays: 1, suggested: 10, limit: { dishes: 100, perDay: 100, source: 'market' }, cap: null,
     ...over,
   };

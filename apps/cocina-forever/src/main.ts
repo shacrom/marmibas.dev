@@ -21,6 +21,8 @@ import {
   type ShoppingList,
   unitPrice,
   bulkUnitPrice,
+  maxIngredientPrice,
+  sellTiming as dishSellTiming,
 } from './core/calc.js';
 import { quantityFor } from './core/quantity.js';
 import { favouriteReagents, favouriteShopping } from './core/favourites.js';
@@ -488,9 +490,9 @@ const COLUMNS: [SortKey, string, string][] = [
   ['ownSales', 'Ventas/día', 'num'],
   ['cost', 'Coste/plato', 'num'],
   ['breakeven', 'Vender desde', 'num'],
-  ['price', 'Precio venta', 'num'],
+  ['price', 'Ahora', 'num'],
   ['publish', 'Publicar a', 'num'],
-  ['profit', 'Beneficio/receta', 'num'],
+  ['profit', 'Beneficio esperado/receta', 'num'],
   ['goldPerHour', 'Oro/hora', 'num'],
   ['total', 'Ganancia total', 'num'],
 ];
@@ -516,7 +518,7 @@ function tickedTotalFoot(): string {
 }
 
 const COST_TITLE =
-  'Lo que te cuesta cada plato: ingredientes (y horno) entre los platos que da la receta, con el talento al 50 %. Con «Hacer», cada ingrediente de subasta cuenta la media de las unidades más baratas que necesitas comprar';
+  'Lo que te cuesta cada plato: ingredientes y horno entre los platos que da la receta, con el talento al 50 %. El punto verde indica beneficio esperado positivo al precio Media (o Ahora si no hay media); el rojo, cero o pérdida. El cambio frente al precio habitual de los ingredientes aparece al pasar el cursor.';
 const BREAKEVEN_TITLE = 'Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta';
 
 function profitClass(p: number | null): string {
@@ -526,14 +528,14 @@ function profitClass(p: number | null): string {
 /** At the planned quantity, compare the auction ingredient bill with its usual trend price. */
 function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const crafts = state.plan[r.product] ?? 0;
-  if (crafts <= 0 || !data?.trends) return '';
-  const q = quantityFor(r, crafts, ctx, settings().fee);
-  if (q.ratio === null || q.ingredientCost === null || q.usualCost === null) return '';
+  const n = Math.max(1, crafts || 1);
+  const q = quantityFor(r, n, ctx, settings().fee);
+  if (q.ingredientCost === null) return '';
   const names = (ids: number[]) => ids.map((id) => nameOf(id).es).join(', ');
-  const pct = Math.round(Math.abs(q.ratio) * 100);
-  const ratioText = q.ratio < 0 ? `−${pct} %` : q.ratio > 0 ? `+${pct} %` : 'igual';
-  const status = q.ratio + 1 <= CHEAP_RATIO ? 'barato' : q.ratio + 1 >= DEAR_RATIO ? 'caro' : 'normal';
-  const dot = status === 'barato' ? '🟢' : status === 'caro' ? '🔴' : '🟡';
+  const profit = r.mediaPrice !== null || r.sell ? (n * r.dishes * (r.mediaPrice ?? r.sell!.price) * (1 - settings().fee) - (q.cost ?? 0)) : null;
+  const status = profit === null ? 'unknown' : profit > 0 ? 'barato' : 'caro';
+  const dot = profit === null ? '⚪' : profit > 0 ? '🟢' : '🔴';
+  const ratioText = q.ratio === null ? 'sin comparación' : q.ratio < 0 ? `−${Math.round(Math.abs(q.ratio) * 100)} %` : q.ratio > 0 ? `+${Math.round(q.ratio * 100)} %` : 'igual';
   const shortage = q.short.length ? ` · faltan: ${names(q.short)}` : '';
   const missing = q.short.length ? ' <span class="tag warn">faltan</span>' : '';
   const rows = q.ingredientDetails
@@ -544,10 +546,10 @@ function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
       return `<tr><td class="tip-name">${icon(p.id)} ${esc(itemDisplayName(p.id))}${p.units > 1 ? ` <span class="muted">×${p.units}</span>` : ''}</td><td class="num">${currentAvg === null ? '—' : moneyHtml(currentAvg)}</td><td class="num">${usualAvg === null ? '<span class="muted">sin historial</span>' : moneyHtml(usualAvg)}</td><td class="num">${diff}</td></tr>`;
     })
     .join('');
-  const tip = `<div class="tip-head">${dot} Ingredientes para ${crafts} recetas <b>${ratioText}</b></div>
+  const tip = `<div class="tip-head">${dot} Beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'} para ${crafts || 1} receta${n === 1 ? '' : 's'}</div>
     <table class="tip-table"><thead><tr><th>Ingrediente</th><th class="num">Ahora/u</th><th class="num">Habitual/u</th><th></th></tr></thead><tbody>${rows}</tbody></table>
-    <p class="tip-note">Ingredientes para ${crafts} recetas: ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost / crafts)} por receta) · a precio habitual: ${moneyLabel(q.usualCost)}${shortage}</p>`;
-  return `<small class="planned-cost price-${status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Ingredientes para ${crafts} recetas ${ratioText}">${dot} ${ratioText}${missing}</small>`;
+    <p class="tip-note">${q.ratio === null ? '' : `Coste de ingredientes ${ratioText} frente a su precio habitual. `}Ingredientes: ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost / n)} por receta)${shortage}</p>`;
+  return `<small class="planned-cost price-${status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'}${q.ratio === null ? '' : `; ingredientes ${ratioText} frente a su precio habitual`}">${dot}${missing}</small>`;
 }
 
 /** A percentage difference for tooltips, coloured for a buyer (dear = red) or a seller (dear = green). */
@@ -558,35 +560,21 @@ function tipDiff(ratio: number, seller: boolean): string {
   return `<span class="${Math.abs(p) >= 10 ? (good ? 'pos' : 'neg') : 'muted'}">${ratioText(ratio)}</span>`;
 }
 
-/**
- * Under «Precio venta»: is the dish selling dear or cheap right now against its usual price
- * (median of this house's hourly history)? 🟢 = dear, a good moment to sell; 🔴 = cheap.
- */
+/** Sale cell: current auction minimum, median comparison, and timing against the approved thresholds. */
 function sellHtml(r: RecipeRow): string {
-  if (!r.sell || r.sell.outlier) return '';
+  if (!r.sell || r.sell.outlier) return r.mediaPrice !== null ? `<small class="sale-media">Media ${moneyHtml(r.mediaPrice)}${trendSamples(r.product) < SOLID_SAMPLES ? ' <span class="tag warn">pocos datos</span>' : ''}</small>` : '';
   const trend = data?.trends?.items[String(r.product)];
-  const usual = usualPrice(r.product, data?.trends?.items);
-  if (usual === null || !trend) return '';
-  const ratio = r.sell.price / usual;
-  const pctTxt = ratioText(ratio);
-  const [dot, cls, word] = ratio >= 1.1 ? ['🟢', 'good', 'caro'] : ratio <= 0.9 ? ['🔴', 'bad', 'barato'] : ['🟡', '', 'a su precio normal'];
-  const range = trend[5] >= SOLID_SAMPLES ? `${moneyHtml(trend[1])} – ${moneyHtml(trend[2])}` : '<span class="muted">pocos datos</span>';
-  const advice =
-    ratio >= 1.1
-      ? 'Buen momento para vender.'
-      : ratio <= 0.9
-        ? 'Mal momento para vender: si puedes, espera a que suba.'
-        : 'Se vende a su precio de siempre.';
-  const tip = `<div class="tip-head">${dot} ${icon(r.product)} ${esc(nameOf(r.product).es)}: se vende ${word} <b>${pctTxt}</b></div>
-    <table class="tip-table"><tbody>
-      <tr><td>Ahora</td><td class="num">${moneyHtml(r.sell.price)}</td><td class="num">${tipDiff(ratio, true)}</td></tr>
-      <tr><td>Habitual</td><td class="num">${moneyHtml(usual)}</td><td></td></tr>
-      <tr><td>Rango normal</td><td class="num">${range}</td><td></td></tr>
-      <tr><td>Mín – máx</td><td class="num muted">${moneyHtml(trend[3])} – ${moneyHtml(trend[4])}</td><td></td></tr>
-    </tbody></table>
-    <p class="tip-note">${advice} Habitual = mediana del precio mínimo en esta subasta, leído cada hora (${num(trend[5])} lecturas).</p>`;
-  return `<small class="ingr ${cls}" tabindex="0" data-tip="${esc(tip)}" aria-label="Se vende ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
+  if (r.mediaPrice === null || !trend) return '<small class="sale-media muted">sin media</small>';
+  const delta = r.sell.price / r.mediaPrice - 1;
+  const deltaText = delta === 0 ? 'igual' : `${delta > 0 ? '+' : '−'}${Math.round(Math.abs(delta) * 100)} %`;
+  const timing = dishSellTiming(r.sell.price, r.mediaPrice);
+  const timingLabel = timing === 'good' ? 'Buen momento para vender' : timing === 'wait' ? 'Mejor esperar' : '';
+  const tip = `${timingLabel ? `<div class="tip-head">${timing === 'good' ? '🟢' : '🔴'} ${timingLabel}</div>` : ''}<p>Ahora ${moneyLabel(r.sell.price)} · media ${moneyLabel(r.mediaPrice)} (${deltaText}). La media es la mediana de ${num(trend[5])} lecturas.${trend[5] < SOLID_SAMPLES ? ' Hay pocos datos.' : ''}</p>`;
+  const timingPill = timingLabel ? `<span class="tag ${timing === 'good' ? 'good' : 'warn'}" title="${esc(timingLabel)}: compara Ahora con la Media (umbral ${timing === 'good' ? '97 % o más' : '90 % o menos'}).">${timingLabel}</span>` : '';
+  return `<small class="sale-media" tabindex="0" data-tip="${esc(tip)}">Media ${moneyHtml(r.mediaPrice)} (${deltaText})${trend[5] < SOLID_SAMPLES ? ' <span class="tag warn">pocos datos</span>' : ''}</small>${timingPill}`;
 }
+
+function trendSamples(id: number): number { return data?.trends?.items[String(id)]?.[5] ?? 0; }
 
 /** «Muro» under the sale price: units listed up to 5 % above the cheapest (Blizzard's last snapshot). */
 function wallHtml(r: RecipeRow): string {
@@ -609,11 +597,17 @@ function recipeIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
     const vendorUnit = ctx.vendor[String(id)];
     const option = bulkUnitPrice(id, units, ctx);
     const where = option?.where === 'vendor' ? 'vendor' : 'ah';
+    const max = r.complete ? maxIngredientPrice(r.recipe.reagents, id, r.dishes, r.mediaPrice, settings().fee, r.ovenCost, ctx, crafts) : null;
+    const affordable = max !== null && option !== null && option.price <= max;
+    const maxCell = max === null ? '—' : `<span class="${affordable ? 'pos' : 'neg'}">${moneyHtml(max)}</span><small class="max-verdict ${affordable ? 'pos' : 'neg'}">${affordable ? '🟢 compra' : '🔴 no compensa'}</small>`;
     const short = walked?.short && !ctx.depth?.truncated?.[String(id)] ? walked.short : 0;
     const auctionPrice = auctionUnit === null ? '—' : `${moneyHtml(auctionUnit)}/u${short ? ` <small class="neg">faltan ${num(short)}</small>` : ''}`;
-    return `<tr><td class="detail-ingredient">${icon(id)}<span>${esc(nameOf(id).es)}</span></td><td class="num">${num(units)}</td><td class="num">${auctionPrice}</td><td class="num">${vendorUnit && vendorUnit > 0 ? `${moneyHtml(vendorUnit)}/u` : '—'}</td><td class="center"><span class="where-tag w-${where}">${where === 'vendor' ? 'Mercader' : 'Subasta'}</span></td></tr>`;
+    return `<tr><td class="detail-ingredient">${icon(id)}<span>${esc(nameOf(id).es)}</span></td><td class="num">${num(units)}</td><td class="num">${auctionPrice}</td><td class="num">${vendorUnit && vendorUnit > 0 ? `${moneyHtml(vendorUnit)}/u` : '—'}</td><td class="num" title="${option ? `Precio real de compra: ${moneyLabel(option.price)}/u` : 'Sin precio de compra'}">${maxCell}</td><td class="center"><span class="where-tag w-${where}">${where === 'vendor' ? 'Mercader' : 'Subasta'}</span></td></tr>`;
   }).join('');
-  return `<tr class="recipe-details" data-detail-product="${r.product}"><td colspan="13"><div class="detail-wrap"><p class="detail-caption">Ingredientes ${state.plan[r.product] ? `para ${num(crafts)} recetas` : 'para 1 receta'}</p><table class="detail-table"><thead><tr><th>Ingrediente</th><th class="num">Necesitas</th><th class="num">Subasta /u</th><th class="num">Mercader /u</th><th class="center">Compra en</th></tr></thead><tbody>${details || '<tr><td colspan="5" class="empty">Esta receta no tiene ingredientes.</td></tr>'}</tbody></table></div></td></tr>`;
+  const days = state.plan[r.product] && r.soldPerDay && r.soldPerDay > 0
+    ? `<p class="detail-caption">≈ ${num(crafts * r.dishes / r.soldPerDay, 1)} días para vender ${num(crafts * r.dishes, 0)} platos al ritmo de toda la subasta (${num(r.soldPerDay)} vendidos/día)</p>`
+    : '';
+  return `<tr class="recipe-details" data-detail-product="${r.product}"><td colspan="13"><div class="detail-wrap"><p class="detail-caption">Ingredientes ${state.plan[r.product] ? `para ${num(crafts)} recetas` : 'para 1 receta'}</p><table class="detail-table"><thead><tr><th>Ingrediente</th><th class="num">Necesitas</th><th class="num">Subasta /u</th><th class="num">Mercader /u</th><th class="num">Máx. rentable</th><th class="center">Compra en</th></tr></thead><tbody>${details || '<tr><td colspan="6" class="empty">Esta receta no tiene ingredientes.</td></tr>'}</tbody></table>${days}</div></td></tr>`;
 }
 
 /**
@@ -636,7 +630,7 @@ function syncTotals(product?: number): void {
       };
       set('cost', 'num muted', moneyHtml(costPerDish(row)) + plannedIngredientsHtml(row, priceContext()));
       set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
-      set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
+      set('profit', `num ${profitClass(row.profit)}`, `${row.profit === null ? '—' : `<b>${moneyHtml(row.profit)}</b>`}${row.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(row.nowProfit)}</small>`}${row.mediaPrice === null && row.sell ? '<small class="muted">sin media</small>' : ''}`);
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
     }
   }
@@ -736,9 +730,9 @@ function renderTable(): void {
         <td class="num"${r.ownSoldPerDay === null && r.soldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${esc(r.ownSoldPerDay !== null ? OWN_SALES_TITLE : FOREVER_ECONOMY_TITLE)}"`}>${r.ownSoldPerDay === null && r.soldPerDay === null ? '—' : `${num(r.ownSoldPerDay ?? r.soldPerDay!, (r.ownSoldPerDay ?? r.soldPerDay!) < 10 ? 1 : 0)}<sup class="own-mark" aria-label="${r.ownSoldPerDay !== null ? 'Estimación propia' : 'Dato provisional de Forever Economy'}">${r.ownSoldPerDay !== null ? '◆' : '~'}</sup>`}</td>
         <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${plannedIngredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
-        <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
+        <td class="num sale-cell"><b>${moneyHtml(r.sell?.price)}</b>${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num" title="${esc(publish?.dia === null ? 'Ventas/día: sin datos fiables todavía' : sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual.')}">${publish ? `${moneyHtml(publish.precio)}${publish.dia === null ? '' : ` · ${num(publish.dia)} /día`}${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
-        <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
+        <td class="num ${profitCls}" data-profit="${r.product}" title="Beneficio esperado por receta: platos por receta × Media (o Ahora si falta media) × (1 − comisión) − ingredientes actuales − horno. Debajo se muestra el beneficio si vendes al precio Ahora.">${r.profit === null ? '—' : `<b>${moneyHtml(r.profit)}</b>`}${r.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(r.nowProfit)}</small>`}${r.mediaPrice === null && r.sell ? '<small class="muted">sin media</small>' : ''}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
       </tr>`, ...(expanded ? [recipeIngredientsHtml(r, ctx)] : [])];
@@ -772,7 +766,17 @@ function renderFavouriteShopping(): void {
     const names = line.products.map((product) => itemDisplayName(product)).join(', ');
     const products = line.products.join(',');
     const source = line.where === 'vendor' ? 'Mercader' : 'Subasta';
-    return `<div class="shopping-list-row"><button class="shopping-line" type="button" data-shopping-products="${products}"><span class="shopping-item">${icon(line.id)}<span><b>${esc(nameOf(line.id).es)}</b><small>para ${esc(names)}</small></span></span><span class="shopping-amount">${line.units === null ? '—' : num(line.units)}</span><span class="where-tag w-${line.where === 'vendor' ? 'vendor' : 'ah'}">${source}</span><span class="shopping-cost">${line.cost === null ? '—' : moneyHtml(line.cost)}</span>${line.units === null ? '<small class="shopping-note">pon una cantidad en Hacer</small>' : ''}</button><button class="link vendor-edit" data-id="${line.id}" type="button" title="Marcar precio de vendedor">✎ vendedor</button></div>`;
+    const constraints = rowsCache.filter((r) => line.products.includes(r.product)).map((r) => ({
+      row: r,
+      max: maxIngredientPrice(r.recipe.reagents, line.id, r.dishes, r.mediaPrice, settings().fee, r.ovenCost, priceContext(), state.plan[r.product] || 1),
+    })).filter((x) => x.max !== null).sort((a, b) => a.max! - b.max!);
+    const limiting = constraints[0];
+    const buyUnit = bulkUnitPrice(line.id, line.units ?? 1, priceContext());
+    const worth = limiting && buyUnit ? buyUnit.price <= limiting.max! : false;
+    const maxLabel = limiting
+      ? `<small class="max-verdict ${worth ? 'pos' : 'neg'}" title="La receta que limita es ${esc(nameOf(limiting.row.product).es)}; se usa el menor máximo rentable entre tus favoritas.">Máx. rentable ${moneyHtml(limiting.max)} · ${worth ? '🟢 compra' : '🔴 no compensa'}</small>`
+      : '';
+    return `<div class="shopping-list-row"><button class="shopping-line" type="button" data-shopping-products="${products}"><span class="shopping-item">${icon(line.id)}<span><b>${esc(nameOf(line.id).es)}</b><small>para ${esc(names)}</small>${maxLabel}</span></span><span class="shopping-amount">${line.units === null ? '—' : num(line.units)}</span><span class="where-tag w-${line.where === 'vendor' ? 'vendor' : 'ah'}">${source}</span><span class="shopping-cost">${line.cost === null ? '—' : moneyHtml(line.cost)}</span>${line.units === null ? '<small class="shopping-note">pon una cantidad en Hacer</small>' : ''}</button><button class="link vendor-edit" data-id="${line.id}" type="button" title="Marcar precio de vendedor">✎ vendedor</button></div>`;
   }).join('');
   el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">${countLabel}</span></h2><div class="shopping-lines">${content || '<p class="empty">Estas recetas no tienen ingredientes.</p>'}</div><footer class="shopping-total"><span>Total</span><b>${moneyHtml(total)}</b></footer>`;
 }
