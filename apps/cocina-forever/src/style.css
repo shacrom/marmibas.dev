@@ -162,6 +162,10 @@ h2 {
   color: #6fd38c;
 }
 
+.planned-cost.price-normal {
+  color: #f0c75e;
+}
+
 .planned-cost.price-caro {
   color: #f07a6e;
 }
@@ -447,6 +451,14 @@ td.name {
   color: var(--gold);
 }
 
+tbody tr[data-product] {
+  cursor: pointer;
+}
+
+tbody tr[data-product]:hover > td {
+  background: #282014;
+}
+
 .recipe-caret {
   display: inline-block;
   width: 18px;
@@ -465,6 +477,7 @@ td.name {
 
 .detail-wrap {
   max-width: 860px;
+  overflow-x: auto;
 }
 
 .detail-caption {
@@ -482,6 +495,25 @@ td.name {
   position: static;
   background: transparent;
   font-size: 11px;
+}
+
+.now-verdict {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.now-verdict.barato { color: #b6e3a8; background: #193020; }
+.now-verdict.normal { color: #f0d47a; background: #332b17; }
+.now-verdict.caro { color: #f0a19a; background: #351c1a; }
+.now-verdict.sin-media,
+.now-verdict.fijo { color: var(--muted); background: #292621; }
+
+.detail-summary {
+  margin: 8px 0 4px;
+  font-size: 12px;
 }
 
 .detail-ingredient {

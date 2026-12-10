@@ -14,6 +14,9 @@ import {
   costPerDish,
   breakEvenPrice,
   usualPrice,
+  trendPrice,
+  nowPriceVerdict,
+  nowPriceRatioVerdict,
   ahPrice,
   type PriceContext,
   type RecipeRow,
@@ -526,7 +529,7 @@ function tickedTotalFoot(): string {
 }
 
 const COST_TITLE =
-  'Lo que te cuesta cada plato: ingredientes y horno entre los platos que da la receta, con el talento al 50 %. El punto verde indica beneficio esperado positivo al precio Media (o Ahora si no hay media); el rojo, cero o pérdida. El cambio frente al precio habitual de los ingredientes aparece al pasar el cursor.';
+  'Lo que te cuesta cada plato: ingredientes y horno entre los platos que da la receta, con el talento al 50 %. El punto indica el precio habitual de los ingredientes: barato, normal o caro. El beneficio esperado se muestra en el tooltip.';
 const BREAKEVEN_TITLE = 'Precio mínimo por plato para no perder dinero, ya descontada la comisión de la subasta';
 
 function profitClass(p: number | null): string {
@@ -541,8 +544,9 @@ function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   if (q.ingredientCost === null) return '';
   const names = (ids: number[]) => ids.map((id) => nameOf(id).es).join(', ');
   const profit = r.mediaPrice !== null || r.sell ? (n * r.dishes * (r.mediaPrice ?? r.sell!.price) * (1 - settings().fee) - (q.cost ?? 0)) : null;
-  const status = profit === null ? 'unknown' : profit > 0 ? 'barato' : 'caro';
-  const dot = profit === null ? '⚪' : profit > 0 ? '🟢' : '🔴';
+  const status = nowPriceRatioVerdict(q.ratio);
+  const dot = status === 'barato' ? '\u{1F7E2}' : status === 'normal' ? '\u{1F7E1}' : status === 'caro' ? '\u{1F534}' : '\u26AA';
+  const statusLabel = status === 'barato' ? 'Ingredientes baratos' : status === 'normal' ? 'Ingredientes a precio normal' : status === 'caro' ? 'Ingredientes caros: espera' : 'Sin comparaci\u00f3n de precio habitual';
   const ratioText = q.ratio === null ? 'sin comparación' : q.ratio < 0 ? `−${Math.round(Math.abs(q.ratio) * 100)} %` : q.ratio > 0 ? `+${Math.round(q.ratio * 100)} %` : 'igual';
   const shortage = q.short.length ? ` · faltan: ${names(q.short)}` : '';
   const missing = q.short.length ? ' <span class="tag warn">faltan</span>' : '';
@@ -554,10 +558,10 @@ function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
       return `<tr><td class="tip-name">${icon(p.id)} ${esc(itemDisplayName(p.id))}${p.units > 1 ? ` <span class="muted">×${p.units}</span>` : ''}</td><td class="num">${currentAvg === null ? '—' : moneyHtml(currentAvg)}</td><td class="num">${usualAvg === null ? '<span class="muted">sin historial</span>' : moneyHtml(usualAvg)}</td><td class="num">${diff}</td></tr>`;
     })
     .join('');
-  const tip = `<div class="tip-head">${dot} Beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'} para ${crafts || 1} receta${n === 1 ? '' : 's'}</div>
+  const tip = `<div class="tip-head">${dot} ${statusLabel}</div><div class="tip-head">Beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'} para ${crafts || 1} receta${n === 1 ? '' : 's'}</div>
     <table class="tip-table"><thead><tr><th>Ingrediente</th><th class="num">Ahora/u</th><th class="num">Habitual/u</th><th></th></tr></thead><tbody>${rows}</tbody></table>
     <p class="tip-note">${q.ratio === null ? '' : `Coste de ingredientes ${ratioText} frente a su precio habitual. `}Ingredientes: ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost / n)} por receta)${shortage}</p>`;
-  return `<small class="planned-cost price-${status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'}${q.ratio === null ? '' : `; ingredientes ${ratioText} frente a su precio habitual`}">${dot}${missing}</small>`;
+  return `<small class="planned-cost price-${status}" tabindex="0" data-tip="${esc(tip)}" aria-label="${statusLabel}; coste de ingredientes ${ratioText} frente a su precio habitual; beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'} para ${crafts || 1} receta${n === 1 ? '' : 's'}">${dot}${missing}</small>`;
 }
 
 /** A percentage difference for tooltips, coloured for a buyer (dear = red) or a seller (dear = green). */
@@ -596,6 +600,9 @@ function wallHtml(r: RecipeRow): string {
 
 function recipeIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   const crafts = Math.max(1, Math.floor(state.plan[r.product] ?? 0));
+  let cheapCount = 0;
+  const overMax: string[] = [];
+  const canEvaluateProfit = r.complete && r.mediaPrice !== null;
   const details = r.recipe.reagents.map(([id, perCraft]) => {
     const units = perCraft * crafts;
     const auction = ahPrice(ctx.prices[String(id)], usualPrice(id, ctx.trends));
@@ -605,17 +612,28 @@ function recipeIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
     const vendorUnit = ctx.vendor[String(id)];
     const option = bulkUnitPrice(id, units, ctx);
     const where = option?.where === 'vendor' ? 'vendor' : 'ah';
+    const usual = usualPrice(id, ctx.trends) ?? trendPrice(id, ctx.trends);
+    const verdict = option?.where === 'vendor' ? 'fijo' : nowPriceVerdict(option?.price ?? null, usual);
+    if (verdict === 'barato') cheapCount++;
     const max = r.complete ? maxIngredientPrice(r.recipe.reagents, id, r.dishes, r.mediaPrice, settings().fee, r.ovenCost, ctx, crafts) : null;
     const affordable = max !== null && option !== null && option.price <= max;
     const maxCell = max === null ? '—' : `<span class="${affordable ? 'pos' : 'neg'}">${moneyHtml(max)}</span><small class="max-verdict ${affordable ? 'pos' : 'neg'}">${affordable ? '🟢 compra' : '🔴 no compensa'}</small>`;
+    if (canEvaluateProfit && (option === null || max === null || option.price > max)) overMax.push(nameOf(id).es);
+    const delta = option && usual !== null && usual > 0
+      ? `${option.price < usual ? '−' : '+'}${num(Math.abs((option.price / usual - 1) * 100), 0)} %`
+      : '—';
+    const fewData = usual !== null && (ctx.trends?.[String(id)]?.[5] ?? 0) < SOLID_SAMPLES ? ' <small class="muted">pocos datos</small>' : '';
+    const verdictLabel = verdict === 'fijo' ? 'Precio fijo' : verdict === 'sin-media' ? '\u26AA Sin media' : verdict === 'barato' ? '\u{1F7E2} Barato: compra' : verdict === 'caro' ? '\u{1F534} Caro: espera' : '\u{1F7E1} Normal';
+    const verdictCell = `<span class="now-verdict ${verdict}">${verdictLabel}</span>${verdict !== 'fijo' && verdict !== 'sin-media' ? fewData : ''}`;
     const short = walked?.short && !ctx.depth?.truncated?.[String(id)] ? walked.short : 0;
     const auctionPrice = auctionUnit === null ? '—' : `${moneyHtml(auctionUnit)}/u${short ? ` <small class="neg">faltan ${num(short)}</small>` : ''}`;
-    return `<tr><td class="detail-ingredient">${icon(id)}<span>${esc(nameOf(id).es)}</span></td><td class="num">${num(units)}</td><td class="num">${auctionPrice}</td><td class="num">${vendorUnit && vendorUnit > 0 ? `${moneyHtml(vendorUnit)}/u` : '—'}</td><td class="num" title="${option ? `Precio real de compra: ${moneyLabel(option.price)}/u` : 'Sin precio de compra'}">${maxCell}</td><td class="center"><span class="where-tag w-${where}">${where === 'vendor' ? 'Mercader' : 'Subasta'}</span></td></tr>`;
+    return `<tr><td class="detail-ingredient">${icon(id)}<span>${esc(nameOf(id).es)}</span></td><td class="num">${num(units)}</td><td class="num">${auctionPrice}</td><td class="num">${vendorUnit && vendorUnit > 0 ? `${moneyHtml(vendorUnit)}/u` : '—'}</td><td class="num" title="${option ? `Precio real de compra: ${moneyLabel(option.price)}/u` : 'Sin precio de compra'}">${maxCell}</td><td class="center"><span class="where-tag w-${where}">${where === 'vendor' ? 'Mercader' : 'Subasta'}</span></td><td class="num">${delta}</td><td class="center">${verdictCell}</td></tr>`;
   }).join('');
+  const summary = `<p class="detail-summary">Comprar ahora: ${cheapCount} de ${r.recipe.reagents.length} ingredientes están baratos.${canEvaluateProfit ? overMax.length === 0 ? ' <span class="pos">🟢 Rentable comprar ahora</span>' : ` <span class="neg">🔴 No compensa comprar ahora: ${esc(overMax.join(', '))} por encima del máximo</span>` : ''}</p>`;
   const days = state.plan[r.product] && r.soldPerDay && r.soldPerDay > 0
     ? `<p class="detail-caption">≈ ${num(crafts * r.dishes / r.soldPerDay, 1)} días para vender ${num(crafts * r.dishes, 0)} platos al ritmo de toda la subasta (${num(r.soldPerDay)} vendidos/día)</p>`
     : '';
-  return `<tr class="recipe-details" data-detail-product="${r.product}"><td colspan="13"><div class="detail-wrap"><p class="detail-caption">Ingredientes ${state.plan[r.product] ? `para ${num(crafts)} recetas` : 'para 1 receta'}</p><table class="detail-table"><thead><tr><th>Ingrediente</th><th class="num">Necesitas</th><th class="num">Subasta /u</th><th class="num">Mercader /u</th><th class="num">Máx. rentable</th><th class="center">Compra en</th></tr></thead><tbody>${details || '<tr><td colspan="6" class="empty">Esta receta no tiene ingredientes.</td></tr>'}</tbody></table>${days}</div></td></tr>`;
+  return `<tr class="recipe-details" data-detail-product="${r.product}"><td colspan="13"><div class="detail-wrap"><p class="detail-caption">Ingredientes ${state.plan[r.product] ? `para ${num(crafts)} recetas` : 'para 1 receta'}</p><table class="detail-table"><thead><tr><th>Ingrediente</th><th class="num">Necesitas</th><th class="num">Subasta /u</th><th class="num">Mercader /u</th><th class="num">Máx. rentable</th><th class="center">Compra en</th><th class="num">Ahora vs normal</th><th class="center">Veredicto</th></tr></thead><tbody>${details || '<tr><td colspan="8" class="empty">Esta receta no tiene ingredientes.</td></tr>'}</tbody></table>${summary}${days}</div></td></tr>`;
 }
 
 /**
@@ -1642,6 +1660,17 @@ function bind(): void {
     const expand = target.closest<HTMLButtonElement>('.recipe-expand');
     if (expand) {
       const product = Number(expand.dataset.expandRecipe);
+      if (expandedRecipes.has(product)) expandedRecipes.delete(product);
+      else expandedRecipes.add(product);
+      renderTable();
+      return;
+    }
+    const recipeRow = target.closest<HTMLTableRowElement>('tr[data-product]');
+    if (recipeRow) {
+      const selectedText = window.getSelection()?.toString();
+      if (selectedText) return;
+      if (target.closest('input, button, a, select, label, textarea, [contenteditable="true"]')) return;
+      const product = Number(recipeRow.dataset.product);
       if (expandedRecipes.has(product)) expandedRecipes.delete(product);
       else expandedRecipes.add(product);
       renderTable();
