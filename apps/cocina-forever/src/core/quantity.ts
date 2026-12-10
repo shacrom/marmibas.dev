@@ -1,4 +1,4 @@
-/** Batch math for the optional «Por cantidad» recipe columns. */
+/** Batch math for planned ingredient costs and profit estimates. */
 import { ladderCost, type Ladder } from './depth.js';
 import { usualPrice, unitPrice, type PriceContext, type RecipeRow } from './calc.js';
 

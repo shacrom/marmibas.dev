@@ -58,7 +58,15 @@ describe('loadState', () => {
     expect(loadState().sort).toEqual({ key: 'name', dir: 1 });
     storage.data.set('cocina-forever:v1', JSON.stringify({ sort: { key: 'total', dir: -1 } }));
     expect(loadState().sort).toEqual({ key: 'total', dir: -1 });
-    expect(loadState().quantityView).toBe(false);
+  });
+
+  it('ignores and removes the retired quantityView preference while keeping the saved plan', () => {
+    const storage = memoryStorage({ 'cocina-forever:v1': JSON.stringify({ quantityView: true, plan: { '10': 300 } }) });
+    (globalThis as { localStorage?: unknown }).localStorage = storage;
+    const state = loadState();
+    expect(state.plan).toEqual({ '10': 300 });
+    expect(state).not.toHaveProperty('quantityView');
+    expect(JSON.parse(storage.data.get('cocina-forever:v1') ?? '{}')).not.toHaveProperty('quantityView');
   });
 
   it('migrates the former Ventas/día sort key to own sales', () => {

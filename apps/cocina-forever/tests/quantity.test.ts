@@ -40,6 +40,16 @@ describe('quantityFor', () => {
     expect(q.ratio).toBe(0);
   });
 
+  it('only shows a trend comparison when every auction ingredient has a usual price', () => {
+    const q = quantityFor(row([[1, 1], [2, 1]]), 2, ctx({
+      prices: { '1': { name: 'one', icon: '', minp: 100, qty: 4 }, '2': { name: 'two', icon: '', minp: 100, qty: 4 } },
+      depth: { at: 1, items: { '1': [[100, 4]], '2': [[100, 4]] } },
+      trends: { '1': [100, 100, 100, 100, 100, 6, 1] },
+    }), 0);
+    expect(q.ingredientCost).toBe(400);
+    expect(q.ratio).toBeNull();
+  });
+
   it('marks a real shortage, but estimates a truncated ladder at its last step', () => {
     const recipe = row([[1, 3]]);
     const short = quantityFor(recipe, 2, ctx({ depth: { at: 1, items: { '1': [[100, 4]] } } }), 0);

@@ -346,6 +346,7 @@ function writeFlag(key: string, on: boolean): void {
 
 function renderHeader(): void {
   const characters = [...new Set([state.character, ...Object.keys(state.known)])].filter(Boolean);
+  const batchVisible = visibleRows();
   const numField = (id: string, label: string, title: string, value: number | null, attrs: string) =>
     `<label${title ? ` title="${esc(title)}"` : ''}>${label}<input id="${id}" type="number" ${attrs} value="${value ?? ''}"></label>`;
 
@@ -357,7 +358,10 @@ function renderHeader(): void {
       </label>
       <label class="check recipe-only"><input id="onlyKnown" type="checkbox" ${state.onlyKnown ? 'checked' : ''}> Solo recetas que sé</label>
       <label class="check recipe-only"><input id="hideLosing" type="checkbox" ${state.hideLosing ? 'checked' : ''}> Ocultar las que pierden</label>
-      <button id="quantityView" class="btn btn-sm recipe-only" type="button" aria-pressed="${state.quantityView}">📦 Por cantidad ${state.quantityView ? '✓' : ''}</button>
+      <div class="make-batches recipe-only" role="group" aria-label="Poner la misma cantidad en Hacer para todas las recetas visibles"><span>Hacer:</span>${QUANTITY_BATCHES.map((n) => {
+        const active = batchVisible.length > 0 && batchVisible.every((r) => (state.plan[r.product] ?? 0) === n);
+        return `<button class="btn btn-sm batch-button ${active ? 'btn-gold' : ''}" type="button" data-crafts="${n}" aria-pressed="${active}">${n}</button>`;
+      }).join('')}</div>
       ${filtersActive(state) ? '<button id="showAll" class="btn btn-sm recipe-only" type="button" title="Quita los filtros y muestra todas las recetas">Ver todo</button>' : ''}
     </div>
     <details id="settings" class="settings recipe-only" ${settingsOpen ? 'open' : ''}>
@@ -521,7 +525,7 @@ function totalCell(total: number | null): string {
 /** «Ganancia estimada (marcadas)»: the ticked rows' «Ganancia total», summed under the table. */
 function tickedTotalFoot(): string {
   const sum = tickedProfit(rowsCache, plan(), tickedFor(state));
-  return `<tfoot><tr class="ticked-total"><td colspan="${13 + (state.quantityView ? QUANTITY_BATCHES.length : 0)}" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
+  return `<tfoot><tr class="ticked-total"><td colspan="13" class="num">Ganancia estimada (marcadas)</td><td id="tickedTotal" class="num ${moneyClass(sum)}">${moneyHtml(sum)}</td></tr></tfoot>`;
 }
 
 const COST_TITLE =
@@ -559,6 +563,22 @@ function ingredientsHtml(r: RecipeRow, ctx: PriceContext): string {
     <tfoot><tr><td>Una receta</td><td class="num">${moneyHtml(nowCost)}</td><td class="num">${moneyHtml(usualCost)}</td><td class="num">${tipDiff(v.ratio, false)}</td></tr></tfoot></table>
     <p class="tip-note">${v.status === 'barato' ? 'Buen momento para comprar.' : v.status === 'caro' ? 'Si puedes, espera para comprar.' : 'Están a su precio de siempre.'} Habitual = mediana del precio mínimo en esta subasta, leído cada hora.</p>`;
   return `<small class="ingr price-${v.status}" tabindex="0" data-tip="${esc(tip)}" aria-label="Ingredientes ${word} ${pctTxt}">${dot} ${pctTxt === 'igual' ? '' : pctTxt}</small>`;
+}
+
+/** At the planned quantity, compare the auction ingredient bill with its usual trend price. */
+function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
+  const crafts = state.plan[r.product] ?? 0;
+  if (crafts <= 0 || !data?.trends) return '';
+  const q = quantityFor(r, crafts, ctx, settings().fee);
+  if (q.ratio === null || q.ingredientCost === null || q.usualCost === null) return '';
+  const names = (ids: number[]) => ids.map((id) => nameOf(id).es).join(', ');
+  const pct = Math.round(Math.abs(q.ratio) * 100);
+  const ratioText = q.ratio < 0 ? `−${pct} %` : q.ratio > 0 ? `+${pct} %` : 'igual';
+  const cls = q.ratio < 0 ? 'pos' : q.ratio > 0 ? 'neg' : 'muted';
+  const shortage = q.short.length ? ` · faltan: ${names(q.short)}` : '';
+  const title = `Ingredientes para ${crafts} recetas: ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost / crafts)} por receta) · a precio habitual: ${moneyLabel(q.usualCost)}${shortage}`;
+  const missing = q.short.length ? ' <span class="tag warn">faltan</span>' : '';
+  return `<small class="planned-cost ${cls}" title="${esc(title)}">${ratioText}${missing}</small>`;
 }
 
 /** A percentage difference for tooltips, coloured for a buyer (dear = red) or a seller (dear = green). */
@@ -627,7 +647,7 @@ function syncTotals(product?: number): void {
           c.innerHTML = html;
         }
       };
-      set('cost', 'num muted', moneyHtml(costPerDish(row)) + ingredientsHtml(row, priceContext()));
+      set('cost', 'num muted', moneyHtml(costPerDish(row)) + ingredientsHtml(row, priceContext()) + plannedIngredientsHtml(row, priceContext()));
       set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
       set('profit', `num ${profitClass(row.profit)}`, row.profit === null ? '—' : moneyHtml(row.profit));
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
@@ -635,6 +655,17 @@ function syncTotals(product?: number): void {
   }
   const foot = document.querySelector<HTMLElement>('#recipes tfoot');
   if (foot) foot.outerHTML = tickedTotalFoot();
+}
+
+/** Keep batch buttons in sync with edits made directly in the visible «Hacer» inputs. */
+function syncBatchButtons(): void {
+  const visible = visibleRows();
+  for (const button of document.querySelectorAll<HTMLButtonElement>('#controls .batch-button')) {
+    const crafts = Number(button.dataset.crafts);
+    const active = visible.length > 0 && visible.every((r) => (state.plan[r.product] ?? 0) === crafts);
+    button.setAttribute('aria-pressed', String(active));
+    button.classList.toggle('btn-gold', active);
+  }
 }
 
 /** The rows the table shows with the current filters (unsorted). */
@@ -679,7 +710,7 @@ function renderTable(): void {
   const head = COLUMNS.map(([key, label, cls]) => {
     const active = state.sort.key === key;
     return `<th class="${cls} sortable ${active ? 'active' : ''}" data-sort="${key}" ${key === 'name' ? 'colspan="2"' : ''} aria-sort="${active ? (state.sort.dir === 1 ? 'ascending' : 'descending') : 'none'}">${label}${active ? (state.sort.dir === 1 ? ' ▲' : ' ▼') : ''}${key === 'make' ? MAKE_ALL_INPUT : ''}</th>`;
-  }).join('') + (state.quantityView ? QUANTITY_BATCHES.map((n) => `<th class="num quantity-col" title="recetas">${n}</th>`).join('') : '');
+  }).join('');
   const tickHead = `<th class="center tick-col"><input id="tickAll" class="tick" type="checkbox" aria-label="Marcar todas las recetas con «Hacer» para la lista de la compra, o quitar todas las marcas"></th>`;
   const ticked = tickedFor(state);
 
@@ -703,18 +734,6 @@ function renderTable(): void {
       const learnRecipe = !r.known && r.recipe.taughtBy.length
         ? `<div class="learn">Receta: ${recipePrice === null ? 'no se vende en subasta' : `${moneyHtml(recipePrice)}${payback}`}</div>`
         : '';
-      const quantityCells = state.quantityView ? QUANTITY_BATCHES.map((crafts) => {
-        const q = quantityFor(r, crafts, ctx, settings().fee);
-        const ratio = q.ratio === null ? '' : `<small class="${q.ratio < 0 ? 'pos' : q.ratio > 0 ? 'neg' : ''}">${q.ratio > 0 ? '+' : q.ratio < 0 ? '−' : ''}${num(Math.abs(q.ratio) * 100, 0)} %</small>`;
-        const missing = q.short.length ? '<span class="tag warn" title="No hay unidades suficientes en la subasta">faltan</span>' : '';
-        const names = (ids: number[]) => ids.map((id) => nameOf(id).es).join(', ');
-        const details = [`${crafts} recetas ≈ ${num(q.dishes)} platos`, `ingredientes ${moneyLabel(q.ingredientCost)} (${moneyLabel(q.ingredientCost === null ? null : q.ingredientCost / crafts)} por receta)`, `habitual ${moneyLabel(q.usualCost)}`, `venta ${moneyLabel(q.sell)} por plato`, `beneficio total ${moneyLabel(q.profitTotal)}`];
-        if (q.short.length) details.push(`faltan: ${names(q.short)}`);
-        if (q.estimated.length) details.push('estimado: la subasta tiene más escalones de los que guardamos');
-        details.push('Se calcula con el precio de venta de ahora para todos los platos; vender muchos puede bajarlo.');
-        const cls = q.profitPerDish === null ? '' : q.profitPerDish > 0 ? 'pos' : 'neg';
-        return `<td class="num quantity-col" title="${esc(details.join(' · '))}"><span class="quantity-profit ${cls}">${moneyHtml(q.profitPerDish)}</span><small>${ratio}${missing}</small></td>`;
-      }).join('') : '';
       return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(r.limit ? limitText(r.limit, r.cap) : 'Ventas/día: sin datos fiables todavía')}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested ?? '—'}" aria-label="Recetas de ${esc(n.es)}"></td>
@@ -723,20 +742,19 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${OWN_SALES_TITLE}"`}>${r.ownSoldPerDay === null ? '—' : `${num(r.ownSoldPerDay, r.ownSoldPerDay < 10 ? 1 : 0)}<sup class="own-mark" aria-label="Estimación propia">◆</sup>`}</td>
-        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}</td>
+        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${ingredientsHtml(r, ctx)}${plannedIngredientsHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num">${moneyHtml(r.sell?.price)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num" title="${esc(publish?.dia === null ? 'Ventas/día: sin datos fiables todavía' : sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual.')}">${publish ? `${moneyHtml(publish.precio)}${publish.dia === null ? '' : ` · ${num(publish.dia)} /día`}${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
-        ${quantityCells}
       </tr>`;
     })
     .join('');
 
   $('#recipes').innerHTML = data
-    ? `${alertHtml}<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || `<tr><td colspan="${13 + (state.quantityView ? QUANTITY_BATCHES.length : 0)}" class="empty">Ninguna receta con estos filtros.</td></tr>`}</tbody>${tickedTotalFoot()}</table>${hiddenDishCount > 0 ? `<p class="tip-note">Ocultos ${hiddenDishCount} platos que valen menos de 1 plata.</p>` : ''}`
+    ? `${alertHtml}<table><thead><tr>${tickHead}${head}</tr></thead><tbody>${body || '<tr><td colspan="13" class="empty">Ninguna receta con estos filtros.</td></tr>'}</tbody>${tickedTotalFoot()}</table>${hiddenDishCount > 0 ? `<p class="tip-note">Ocultos ${hiddenDishCount} platos que valen menos de 1 plata.</p>` : ''}`
     : `<p class="empty">${loadError ? `⚠ ${esc(loadError)}` : 'Cargando recetas y precios…'}</p>`;
   syncTickAll();
 }
@@ -1510,8 +1528,12 @@ function bind(): void {
   });
   controls.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.id === 'quantityView') {
-      state.quantityView = !state.quantityView;
+    const batch = t.closest<HTMLButtonElement>('.batch-button');
+    if (batch) {
+      const crafts = Number(batch.dataset.crafts);
+      const visible = visibleRows().map((r) => r.product);
+      const active = visible.length > 0 && visible.every((p) => (state.plan[p] ?? 0) === crafts);
+      state.plan = fillPlan(state.plan, visible, active ? 0 : crafts);
       persist();
       renderAll();
     } else if (t.id === 'showAll') {
@@ -1611,6 +1633,7 @@ function bind(): void {
     syncTickAll();
     syncTotals(Number(t.dataset.product));
     renderShopping();
+    syncBatchButtons();
   });
   $('#recipes').addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
