@@ -276,8 +276,8 @@ a:focus-visible {
 /* ------------------------------------------------------------ layout */
 
 .layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
+  display: flex;
+  flex-wrap: wrap;
   gap: 14px;
   padding: 0 16px 16px;
   align-items: start;
@@ -291,6 +291,7 @@ a:focus-visible {
 }
 
 .recipes {
+  flex: 999 1 640px;
   overflow-x: auto;
   /* Containing block for the absolute .sr-only money labels, so they stay inside the scroller. */
   position: relative;
@@ -331,6 +332,7 @@ a:focus-visible {
 }
 
 .shopping {
+  flex: 1 1 340px;
   padding: 14px;
   position: sticky;
   top: 10px;
@@ -411,6 +413,177 @@ td.name {
 
 .favourite-toggle[aria-pressed='true'] {
   color: var(--gold);
+}
+
+.recipe-expand {
+  border: 0;
+  padding: 2px 3px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recipe-expand:hover,
+.recipe-expand:focus-visible {
+  color: var(--gold);
+}
+
+.recipe-caret {
+  display: inline-block;
+  width: 18px;
+  color: var(--gold-soft);
+}
+
+.recipe-item-link {
+  font-size: 11px;
+  opacity: .8;
+}
+
+.recipe-details > td {
+  padding: 0 12px 12px 46px;
+  background: #17120c;
+}
+
+.detail-wrap {
+  max-width: 860px;
+}
+
+.detail-caption {
+  margin: 8px 0 4px;
+  color: var(--gold-soft);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.detail-table {
+  font-size: 12px;
+}
+
+.detail-table th {
+  position: static;
+  background: transparent;
+  font-size: 11px;
+}
+
+.detail-ingredient {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.detail-ingredient .icon-sm {
+  width: 22px;
+  height: 22px;
+}
+
+tr.shopping-highlight > td {
+  background: #3a2b0d;
+  box-shadow: inset 0 1px var(--gold-soft), inset 0 -1px var(--gold-soft);
+}
+
+.favourite-count {
+  margin-left: 6px;
+  color: var(--muted);
+  font: 12px/1.3 system-ui, sans-serif;
+}
+
+.shopping-lines {
+  display: grid;
+  gap: 4px;
+}
+
+.shopping-list-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.shopping-line {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) auto auto auto;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  width: auto;
+  padding: 7px 5px;
+  border: 1px solid transparent;
+  border-bottom-color: transparent;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shopping-line:hover,
+.shopping-line:focus-visible {
+  border-color: var(--gold-soft);
+  background: #2a2110;
+  outline: none;
+}
+
+.shopping-list-row > .vendor-edit {
+  flex: none;
+  white-space: nowrap;
+}
+
+.shopping-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.shopping-item > span {
+  min-width: 0;
+}
+
+.shopping-item b,
+.shopping-item small {
+  display: block;
+}
+
+.shopping-item b,
+.shopping-item small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shopping-item small,
+.shopping-note {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.shopping-amount,
+.shopping-cost {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.shopping-cost {
+  color: var(--gold-soft);
+  text-align: right;
+}
+
+.shopping-note {
+  grid-column: 1 / -1;
+  margin-left: 35px;
+}
+
+.shopping-total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: var(--gold);
+  font-weight: 700;
 }
 
 .material-recipe {
@@ -690,10 +863,6 @@ button.link {
 /* ------------------------------------------------------------ mobile */
 
 @media (max-width: 1100px) {
-  .layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .shopping {
     position: static;
     max-height: none;
