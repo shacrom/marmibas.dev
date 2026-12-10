@@ -7,7 +7,7 @@ function row(reagents: [number, number][], over: Partial<RecipeRow> = {}): Recip
   return {
     recipe: { recipe: 1, spell: 1, name: 'dish', product: 10, qty: 1, reagents, taughtBy: [], skill: 1 },
     product: 10, known: true, oven: false, dishes: 1.5, cost: 0, complete: true, ovenCost: 0,
-    sell: { price: 500, outlier: false }, profit: 0, soldPerDay: null, ownSoldPerDay: null, listed: 10,
+    sell: { price: 500, outlier: false }, mediaPrice: null, nowProfit: 0, profit: 0, soldPerDay: null, ownSoldPerDay: null, listed: 10,
     stockDays: null, suggested: null, limit: null, cap: null, ...over,
   };
 }

@@ -144,6 +144,20 @@ h2 {
   cursor: help;
 }
 
+.sale-cell > small,
+.profit-now,
+.max-verdict {
+  display: block;
+  font-size: 10px;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.sale-cell > .sale-media { color: var(--muted); }
+.sale-cell > .tag { margin: 3px 0 0 auto; width: fit-content; }
+.profit-now { color: var(--muted); font-weight: 400; }
+.max-verdict { font-weight: 600; }
+
 .planned-cost.price-barato {
   color: #6fd38c;
 }
@@ -739,6 +753,11 @@ input.make-all {
 .tag.warn {
   color: var(--warn);
   border-color: #6b4a18;
+}
+
+.tag.good {
+  color: var(--pos);
+  border-color: #236239;
 }
 
 /* ------------------------------------------------------------ shopping */

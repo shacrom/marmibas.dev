@@ -7,7 +7,7 @@ function row(product: number, over: Partial<RecipeRow> = {}): RecipeRow {
   return {
     recipe: { recipe: null, spell: product, name: String(product), product, qty: 1, reagents: [], taughtBy: [], skill: 1 },
     product, known: true, oven: false, dishes: 1, cost: 10, complete: true, ovenCost: 0,
-    sell: { price: 30, outlier: false }, profit: 20, soldPerDay: 1000, ownSoldPerDay: null,
+    sell: { price: 30, outlier: false }, mediaPrice: null, nowProfit: 20, profit: 20, soldPerDay: 1000, ownSoldPerDay: null,
     listed: 1000, stockDays: 1, suggested: 1000, limit: { dishes: 1000, source: 'market' } as RecipeRow['limit'], cap: null,
     ...over,
   };

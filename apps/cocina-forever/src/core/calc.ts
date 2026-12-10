@@ -239,6 +239,10 @@ export interface RecipeRow {
   complete: boolean;
   ovenCost: number;
   sell: AhPrice | null;
+  /** Median sale price from the first available trend reading. */
+  mediaPrice: number | null;
+  /** Profit at the current auction price, for comparison with the expected profit. */
+  nowProfit: number | null;
   profit: number | null;
   /** Market sales/day. Null until a reliable market figure is available. */
   soldPerDay: number | null;
@@ -280,7 +284,9 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales
     const ovenCost = needsOven ? ovenShare : 0;
     const p = ctx.prices[recipe.product];
     const sell = ahPrice(p, usualPrice(recipe.product, ctx.trends));
-    const profit = sell ? profitPerCraft(dishes, sell.price, settings.fee, cost, ovenCost) : null;
+    const mediaPrice = trendPrice(recipe.product, ctx.trends);
+    const profit = expectedProfit(dishes, mediaPrice, sell?.price ?? null, settings.fee, cost, ovenCost);
+    const nowProfit = sell ? profitPerCraft(dishes, sell.price, settings.fee, cost, ovenCost) : null;
     const own = ownSoldPerDay(ownSales, recipe.product);
     const soldPerDay = foreverEconomySales?.[String(recipe.product)]?.perDay ?? null;
     const listed = p?.qty ?? 0;
@@ -297,6 +303,8 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales
       complete: complete && (!needsOven || Boolean(oven)),
       ovenCost,
       sell,
+      mediaPrice,
+      nowProfit,
       profit,
       soldPerDay,
       ownSoldPerDay: own,
@@ -307,6 +315,54 @@ export function buildRows({ recipes, known, ovenRecipes, ctx, settings, ownSales
       cap,
     };
   });
+}
+
+/** Expected profit per craft, using the median sale price and falling back to today's price. */
+export function expectedProfit(
+  dishes: number,
+  mediaPrice: number | null,
+  nowPrice: number | null,
+  fee: number,
+  cost: number,
+  ovenCost: number
+): number | null {
+  const price = mediaPrice ?? nowPrice;
+  return price === null ? null : profitPerCraft(dishes, price, fee, cost, ovenCost);
+}
+
+export type SellTiming = 'good' | 'wait' | null;
+
+/** Compare today's dish price with its median; returns no advice when no median is available. */
+export function sellTiming(nowPrice: number | null, mediaPrice: number | null): SellTiming {
+  if (nowPrice === null || mediaPrice === null || nowPrice <= 0 || mediaPrice <= 0) return null;
+  if (nowPrice >= mediaPrice * 0.97) return 'good';
+  if (nowPrice <= mediaPrice * 0.9) return 'wait';
+  return null;
+}
+
+/** Maximum break-even unit price for one ingredient at the chosen batch's current costs. */
+export function maxIngredientPrice(
+  reagents: [number, number][],
+  ingredientId: number,
+  dishes: number,
+  mediaPrice: number | null,
+  fee: number,
+  ovenCost: number,
+  ctx: PriceContext,
+  crafts = 1
+): number | null {
+  const target = reagents.find(([id]) => id === ingredientId);
+  if (!target || target[1] <= 0 || mediaPrice === null || dishes <= 0 || fee >= 1) return null;
+  const n = Math.max(1, Math.floor(crafts || 1));
+  let others = ovenCost;
+  for (const [id, qty] of reagents) {
+    if (id === ingredientId) continue;
+    const unit = bulkUnitPrice(id, qty * n, ctx);
+    if (!unit) return null;
+    others += qty * unit.price;
+  }
+  const revenue = dishes * mediaPrice * (1 - fee);
+  return (revenue - others) / target[1];
 }
 
 /** Default number of dishes ✨ Sugerir picks: few dishes, big batches. */
@@ -574,7 +630,7 @@ export function shoppingList(
     dishes.push({ product, crafts, dishes: made, oven: row.oven });
     totalDishes += made;
     if (row.oven) ovenCrafts += crafts;
-    if (row.sell) revenue += made * row.sell.price * (1 - settings.fee);
+    if (row.sell) revenue += made * (row.mediaPrice ?? row.sell.price) * (1 - settings.fee);
     if (row.profit !== null) profit += crafts * row.profit;
     for (const [id, qty] of row.recipe.reagents) need.set(id, (need.get(id) ?? 0) + qty * crafts);
   }

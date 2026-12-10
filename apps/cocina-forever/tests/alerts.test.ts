@@ -8,7 +8,7 @@ const trend = (price: number): TrendPoint => [price, price, price, price, price,
 const baseRecipe: Recipe = { recipe: null, spell: 1, name: 'Sopa de aleta nocturna', product: 100, qty: 1, reagents: [[1, 1]], taughtBy: [], skill: 1 };
 function row(recipe: Recipe, known: boolean, price = 1000): RecipeRow {
   return { recipe, product: recipe.product, known, oven: false, dishes: 1, cost: 10, complete: true, ovenCost: 0,
-    sell: { price, outlier: false }, profit: 900, soldPerDay: 100, ownSoldPerDay: null, listed: 10,
+    sell: { price, outlier: false }, mediaPrice: null, nowProfit: 900, profit: 900, soldPerDay: 100, ownSoldPerDay: null, listed: 10,
     stockDays: 0.1, suggested: 10, limit: { dishes: 100, perDay: 100, source: 'market' }, cap: null };
 }
 const ctx: PriceContext = { prices: {}, vendor: {} };
