@@ -43,6 +43,7 @@ import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
 import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
 import { moneyHtml, moneyLabel } from './core/money.js';
+import { KNOWN_VENDOR_PRICES } from './core/vendor.js';
 import { CHECK_MIN_HOURS, checkNotes, type CheckNote, type SalesCheck } from './core/salescheck.js';
 import type { PriceSource } from './core/scan.js';
 import { applyScan as applyLibroScan } from './core/game-scan.js';
@@ -185,6 +186,7 @@ function priceContext(): PriceContext {
     trends: data?.trends?.items,
     staticItems: STATIC_DATA.items,
     vendorOverrides: state.vendorOverrides,
+    includeKnownVendorPrices: true,
   });
   priceSources = sources;
   if (data?.depth) ctx.depth = { ...data.depth, items: { ...data.depth.items } };
@@ -763,12 +765,19 @@ function renderShopping(): void {
   const ingCards = ingredients
     .map((i) => {
       const vendorEditable = i.unit?.where === 'vendor' || state.vendorOverrides[i.id] !== undefined;
+      const vendorPriceTitle = i.unit?.where !== 'vendor'
+        ? ''
+        : state.vendorOverrides[i.id] !== undefined
+          ? 'Precio de vendedor personalizado'
+          : KNOWN_VENDOR_PRICES[i.id] !== undefined
+            ? 'Precio real del mercader (leído en juego el 10/12/2026)'
+            : 'Precio estimado del mercader (4 × precio de venta del objeto)';
       return `<div class="card ing">
         ${icon(i.id, 'lg')}
         <div class="ing-body">
           <div class="ing-name">${itemLink(i.id)}</div>
           <div class="ing-buy">Comprar <b>${num(i.buy)}</b> <span class="where-tag w-${i.unit?.where ?? 'none'}">${whereLabel(i.unit?.where)}</span>${i.unit?.where === 'ah' ? sourceTag(i.id, i.unit.outlier) : ''}${i.unit?.outlier ? ' <span class="tag warn">precio raro</span>' : ''}</div>
-          <div class="muted">${moneyHtml(i.unit?.price)}/u${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''} ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
+          <div class="muted"><span${vendorPriceTitle ? ` title="${esc(vendorPriceTitle)}"` : ''}>${moneyHtml(i.unit?.price)}/u</span>${i.unit?.depth ? ` <span class="tag" title="${esc(`Precio medio de las ${num(i.unit.depth.units)} unidades más baratas a la venta (${depthSource(i.id, i.unit.depth.at)}). La más barata está a ${moneyLabel(i.unit.depth.first)}.${i.unit.depth.short > 0 ? ` No hay suficientes: faltan ${num(i.unit.depth.short)}, contadas al precio más alto.` : ''}`)}">media${i.unit.depth.short > 0 ? ' ⚠' : ''}</span>` : ''} ${vendorEditable ? '' : ''}<button class="link vendor-edit" data-id="${i.id}" type="button" title="Marcar precio de vendedor">${vendorEditable ? '✎ vendedor' : '¿vendedor?'}</button></div>
         </div>
         <div class="ing-cost">${moneyHtml(i.cost)}</div>
       </div>`;

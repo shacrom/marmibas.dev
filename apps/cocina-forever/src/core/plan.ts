@@ -17,10 +17,12 @@ export interface PriceContextInput {
   trends?: Record<string, TrendPoint>;
   staticItems: StaticData['items'];
   vendorOverrides?: Record<string, number>;
+  /** Use observed in-game buy prices instead of legacy estimates. */
+  includeKnownVendorPrices?: boolean;
 }
 
 export function buildPriceContext(input: PriceContextInput): { ctx: PriceContext; sources: Record<string, PriceSource> } {
-  const vendor = { ...estimateVendorPrices(input.staticItems), ...(input.vendorOverrides ?? {}) };
+  const vendor = { ...estimateVendorPrices(input.staticItems, input.includeKnownVendorPrices ?? false), ...(input.vendorOverrides ?? {}) };
   const merged = mergeScanPrices(input.prices, input.scanItems ?? null, input.updated);
   const ctx: PriceContext = { prices: merged.prices, vendor, trends: input.trends };
   // A reagent that is itself a dish can be made: its cost per dish is the last-resort price.

@@ -1,5 +1,5 @@
 /**
- * Cooking reagents sold by vendors. Umbral has no vendor prices, so the buy price is
+ * Cooking reagents sold by vendors. Known prices take precedence; remaining buy prices are
  * estimated as 4 × the vendor sell price Wowhead shows (the usual Classic ratio). The user
  * can override any ingredient's vendor price in the shopping list.
  */
@@ -23,11 +23,26 @@ export const VENDOR_REAGENTS = [
 
 export const VENDOR_BUY_RATIO = 4;
 
+/** Read in game on 10/12/2026 (Emrul Riknussun, including the owner's reputation discount). */
+export const KNOWN_VENDOR_PRICES: Record<number, number> = {
+  159: 4.6, // Refreshing Spring Water
+  2678: 1.8, // Mild Spices
+  2692: 36, // Hot Spices
+  3713: 144, // Soothing Spices
+  4470: 35, // Simple Wood
+};
+
 export function estimateVendorPrices(
-  sellPrices: Record<string, { sell?: number } | undefined>
+  sellPrices: Record<string, { sell?: number } | undefined>,
+  includeKnownPrices = true
 ): Record<string, number> {
   const out: Record<string, number> = {};
   for (const id of VENDOR_REAGENTS) {
+    const known = KNOWN_VENDOR_PRICES[id];
+    if (includeKnownPrices && known !== undefined) {
+      out[id] = known;
+      continue;
+    }
     const sell = sellPrices[id]?.sell ?? 0;
     if (sell > 0) out[id] = sell * VENDOR_BUY_RATIO;
   }
