@@ -20,9 +20,10 @@ import {
   type Settings,
   type ShoppingList,
   unitPrice,
+  bulkUnitPrice,
 } from './core/calc.js';
 import { quantityFor } from './core/quantity.js';
-import { favouriteReagents } from './core/favourites.js';
+import { favouriteReagents, favouriteShopping } from './core/favourites.js';
 import { PLANNER_OVERHEAD } from './core/planner.js';
 import {
   appNameIndex,
@@ -423,6 +424,9 @@ function renderSource(): void {
 
 let rowsCache: RecipeRow[] = [];
 let hiddenDishCount = 0;
+const expandedRecipes = new Set<number>();
+const shoppingRevealedRecipes = new Set<number>();
+let shoppingHoverProducts: number[] = [];
 const FOREVER_ECONOMY_TITLE = 'Ventas/día provisionales: Forever Economy (forever-economy.com), leídas una vez al día. Se sustituirán por nuestra estimación cuando esté calibrada.';
 
 const OWN_SALES_TITLE = 'Estimación propia (fotos horarias de Blizzard)';
@@ -594,6 +598,24 @@ function wallHtml(r: RecipeRow): string {
   return `<small class="wall ${crowded ? 'crowded' : ''}" title="${esc(title)}">${num(wall)} u. a ≤ +5 %</small>`;
 }
 
+function recipeIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
+  const crafts = Math.max(1, Math.floor(state.plan[r.product] ?? 0));
+  const details = r.recipe.reagents.map(([id, perCraft]) => {
+    const units = perCraft * crafts;
+    const auction = ahPrice(ctx.prices[String(id)], usualPrice(id, ctx.trends));
+    const ladder = ctx.depth?.items[String(id)];
+    const walked = auction && units > 1 ? ladderCost(ladder, units) : null;
+    const auctionUnit = auction ? Math.max(auction.price, walked?.avg ?? auction.price) : null;
+    const vendorUnit = ctx.vendor[String(id)];
+    const option = bulkUnitPrice(id, units, ctx);
+    const where = option?.where === 'vendor' ? 'vendor' : 'ah';
+    const short = walked?.short && !ctx.depth?.truncated?.[String(id)] ? walked.short : 0;
+    const auctionPrice = auctionUnit === null ? '—' : `${moneyHtml(auctionUnit)}/u${short ? ` <small class="neg">faltan ${num(short)}</small>` : ''}`;
+    return `<tr><td class="detail-ingredient">${icon(id)}<span>${esc(nameOf(id).es)}</span></td><td class="num">${num(units)}</td><td class="num">${auctionPrice}</td><td class="num">${vendorUnit && vendorUnit > 0 ? `${moneyHtml(vendorUnit)}/u` : '—'}</td><td class="center"><span class="where-tag w-${where}">${where === 'vendor' ? 'Mercader' : 'Subasta'}</span></td></tr>`;
+  }).join('');
+  return `<tr class="recipe-details" data-detail-product="${r.product}"><td colspan="13"><div class="detail-wrap"><p class="detail-caption">Ingredientes ${state.plan[r.product] ? `para ${num(crafts)} recetas` : 'para 1 receta'}</p><table class="detail-table"><thead><tr><th>Ingrediente</th><th class="num">Necesitas</th><th class="num">Subasta /u</th><th class="num">Mercader /u</th><th class="center">Compra en</th></tr></thead><tbody>${details || '<tr><td colspan="5" class="empty">Esta receta no tiene ingredientes.</td></tr>'}</tbody></table></div></td></tr>`;
+}
+
 /**
  * Refreshes one row's money cells and the ticked sum without re-rendering the table (keeps focus).
  * «Hacer» changes the ingredients' auction average, so cost, minimum and profit move too.
@@ -636,9 +658,11 @@ function syncBatchButtons(): void {
 /** The rows the table shows with the current filters (unsorted). */
 function visibleRows(): RecipeRow[] {
   return computeRows()
-    .filter((r) => !state.onlyKnown || r.known)
-    .filter((r) => !state.hideLosing || (r.profit ?? 0) > 0)
-    .filter((r) => !favouritesOnly || state.favourites.includes(r.product));
+    .filter((r) => shoppingRevealedRecipes.has(r.product) || (
+      (!state.onlyKnown || r.known)
+      && (!state.hideLosing || (r.profit ?? 0) > 0)
+      && (!favouritesOnly || state.favourites.includes(r.product))
+    ));
 }
 
 function renderTable(): void {
@@ -681,13 +705,14 @@ function renderTable(): void {
   const ticked = tickedFor(state);
 
   const body = rows
-    .map((r) => {
+    .flatMap((r) => {
       const n = nameOf(r.product);
       const isFavourite = state.favourites.includes(r.product);
       const make = state.plan[r.product] ?? '';
       const profitCls = r.profit === null ? '' : r.profit > 0 ? 'pos' : 'neg';
       const total = totalProfit(r.profit, state.plan[r.product] ?? 0);
       const totalCls = moneyClass(total);
+      const expanded = expandedRecipes.has(r.product);
       const flags = [
         !r.complete ? '<span class="tag warn" title="Falta el precio de algún ingrediente">coste incompleto</span>' : '',
         r.sell?.outlier ? '<span class="tag warn" title="Pocas unidades y precio muy por encima del habitual">precio raro</span>' : '',
@@ -701,11 +726,11 @@ function renderTable(): void {
       const learnRecipe = !r.known && r.recipe.taughtBy.length
         ? `<div class="learn">Receta: ${recipePrice === null ? 'no se vende en subasta' : `${moneyHtml(recipePrice)}${payback}`}</div>`
         : '';
-      return `<tr class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''}">
+      return [`<tr data-product="${r.product}" class="${r.known ? '' : 'unknown'} ${make ? 'planned' : ''} ${shoppingHoverProducts.includes(r.product) ? 'shopping-highlight' : ''}">
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(r.limit ? limitText(r.limit, r.cap) : 'Ventas/día: sin datos fiables todavía')}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested ?? '—'}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
-        <td class="name"><button class="favourite-toggle" type="button" data-favourite="${r.product}" aria-label="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${isFavourite}" title="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}">${isFavourite ? '★' : '☆'}</button> ${itemLink(r.product)}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
+        <td class="name"><button class="favourite-toggle" type="button" data-favourite="${r.product}" aria-label="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${isFavourite}" title="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}">${isFavourite ? '★' : '☆'}</button> <button class="recipe-expand" type="button" data-expand-recipe="${r.product}" aria-expanded="${expanded}"><span class="recipe-caret" aria-hidden="true">${expanded ? '▾' : '▸'}</span>${esc(n.es)}</button> ${itemLink(r.product, 'recipe-item-link')}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null && r.soldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${esc(r.ownSoldPerDay !== null ? OWN_SALES_TITLE : FOREVER_ECONOMY_TITLE)}"`}>${r.ownSoldPerDay === null && r.soldPerDay === null ? '—' : `${num(r.ownSoldPerDay ?? r.soldPerDay!, (r.ownSoldPerDay ?? r.soldPerDay!) < 10 ? 1 : 0)}<sup class="own-mark" aria-label="${r.ownSoldPerDay !== null ? 'Estimación propia' : 'Dato provisional de Forever Economy'}">${r.ownSoldPerDay !== null ? '◆' : '~'}</sup>`}</td>
@@ -716,7 +741,7 @@ function renderTable(): void {
         <td class="num ${profitCls}" data-profit="${r.product}">${r.profit === null ? '—' : moneyHtml(r.profit)}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
         <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
-      </tr>`;
+      </tr>`, ...(expanded ? [recipeIngredientsHtml(r, ctx)] : [])];
     })
     .join('');
 
@@ -727,6 +752,30 @@ function renderTable(): void {
 }
 
 // ---------------------------------------------------------------- render: shopping list
+
+function renderFavouriteShopping(): void {
+  const el = $('#shopping');
+  if (!data) {
+    el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">0 favoritas</span></h2><p class="empty">Marca recetas con ★ para tener aquí tu lista de la compra</p>`;
+    return;
+  }
+  const favouriteRecipes = data.recipes.filter((r) => state.favourites.includes(r.product));
+  const count = favouriteRecipes.length;
+  const countLabel = `${count} ${count === 1 ? 'favorita' : 'favoritas'}`;
+  if (!count) {
+    el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">${countLabel}</span></h2><p class="empty">Marca recetas con ★ para tener aquí tu lista de la compra</p>`;
+    return;
+  }
+  const lines = favouriteShopping(data.recipes, state.favourites, state.plan, priceContext());
+  const total = lines.reduce((sum, line) => sum + (line.cost ?? 0), 0);
+  const content = lines.map((line) => {
+    const names = line.products.map((product) => itemDisplayName(product)).join(', ');
+    const products = line.products.join(',');
+    const source = line.where === 'vendor' ? 'Mercader' : 'Subasta';
+    return `<div class="shopping-list-row"><button class="shopping-line" type="button" data-shopping-products="${products}"><span class="shopping-item">${icon(line.id)}<span><b>${esc(nameOf(line.id).es)}</b><small>para ${esc(names)}</small></span></span><span class="shopping-amount">${line.units === null ? '—' : num(line.units)}</span><span class="where-tag w-${line.where === 'vendor' ? 'vendor' : 'ah'}">${source}</span><span class="shopping-cost">${line.cost === null ? '—' : moneyHtml(line.cost)}</span>${line.units === null ? '<small class="shopping-note">pon una cantidad en Hacer</small>' : ''}</button><button class="link vendor-edit" data-id="${line.id}" type="button" title="Marcar precio de vendedor">✎ vendedor</button></div>`;
+  }).join('');
+  el.innerHTML = `<h2>Lista de la compra <span class="favourite-count">${countLabel}</span></h2><div class="shopping-lines">${content || '<p class="empty">Estas recetas no tienen ingredientes.</p>'}</div><footer class="shopping-total"><span>Total</span><b>${moneyHtml(total)}</b></footer>`;
+}
 
 let lastList: ShoppingList | null = null;
 
@@ -808,7 +857,7 @@ function renderAll(): void {
   renderHeader();
   renderSource();
   renderTable();
-  renderShopping();
+  renderFavouriteShopping();
   renderTabs();
 }
 
@@ -1581,6 +1630,14 @@ function bind(): void {
       renderAll();
       return;
     }
+    const expand = target.closest<HTMLButtonElement>('.recipe-expand');
+    if (expand) {
+      const product = Number(expand.dataset.expandRecipe);
+      if (expandedRecipes.has(product)) expandedRecipes.delete(product);
+      else expandedRecipes.add(product);
+      renderTable();
+      return;
+    }
     if (target.id === 'alertsToggle' || target.id === 'alertsMore') {
       if (target.id === 'alertsMore') alertsExpanded = !alertsExpanded;
       else { state.alertsOpen = !state.alertsOpen; persist(); }
@@ -1605,7 +1662,11 @@ function bind(): void {
     persist();
     syncTickAll();
     syncTotals(Number(t.dataset.product));
-    renderShopping();
+    const product = Number(t.dataset.product);
+    const detail = document.querySelector<HTMLElement>(`#recipes tr[data-detail-product="${product}"]`);
+    const row = rowsCache.find((r) => r.product === product);
+    if (detail && row) detail.outerHTML = recipeIngredientsHtml(row, priceContext());
+    renderFavouriteShopping();
     syncBatchButtons();
   });
   $('#recipes').addEventListener('change', (e) => {
@@ -1615,7 +1676,7 @@ function bind(): void {
       state.plan = fillPlan(state.plan, visibleRows().map((r) => r.product), Number(t.value));
       persist();
       renderTable();
-      renderShopping();
+      renderFavouriteShopping();
       return;
     }
     if (!t.classList.contains('tick')) return;
@@ -1632,11 +1693,21 @@ function bind(): void {
     persist();
     syncTickAll();
     syncTotals();
-    renderShopping();
+    renderFavouriteShopping();
   });
 
   $('#shopping').addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
+    const line = t.closest<HTMLButtonElement>('.shopping-line');
+    if (line) {
+      const products = (line.dataset.shoppingProducts ?? '').split(',').map(Number).filter(Boolean);
+      for (const product of products) {
+        expandedRecipes.add(product);
+        shoppingRevealedRecipes.add(product);
+      }
+      renderTable();
+      return;
+    }
     if (t.classList.contains('vendor-edit')) {
       const id = t.dataset.id as string;
       const current = state.vendorOverrides[id];
@@ -1651,6 +1722,25 @@ function bind(): void {
       persist();
       renderAll();
     }
+  });
+  const highlightShoppingLine = (target: EventTarget | null) => {
+    const wrapper = (target as HTMLElement | null)?.closest<HTMLElement>('.shopping-list-row');
+    const line = wrapper?.querySelector<HTMLButtonElement>('.shopping-line');
+    shoppingHoverProducts = line ? (line.dataset.shoppingProducts ?? '').split(',').map(Number).filter(Boolean) : [];
+    for (const row of document.querySelectorAll<HTMLElement>('#recipes tbody tr[data-product]')) {
+      row.classList.toggle('shopping-highlight', shoppingHoverProducts.includes(Number(row.dataset.product)));
+    }
+  };
+  $('#shopping').addEventListener('pointerover', (e) => highlightShoppingLine(e.target));
+  $('#shopping').addEventListener('pointerout', (e) => {
+    const from = (e.target as HTMLElement).closest('.shopping-list-row');
+    const to = (e.relatedTarget as HTMLElement | null)?.closest('.shopping-list-row');
+    if (from && from !== to) highlightShoppingLine(null);
+  });
+  $('#shopping').addEventListener('focusin', (e) => highlightShoppingLine(e.target));
+  $('#shopping').addEventListener('focusout', (e) => {
+    const to = (e.relatedTarget as HTMLElement | null)?.closest('.shopping-list-row');
+    if (!to) highlightShoppingLine(null);
   });
 }
 
