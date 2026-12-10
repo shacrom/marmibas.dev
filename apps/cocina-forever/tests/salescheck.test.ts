@@ -111,7 +111,21 @@ describe('checkSales', () => {
     addInterval(doc, 110, S1, 3600, new Map([[TEA, [50, 0, 5, 0] as SaleCell]]));
     const d = checkSales(libro(), [doc], opts).items[0]!;
     expect(d.strict).toBeNull();
+    expect(d.variants).toEqual({ cheaperFirst: null, cheaperFirstStrict: null, shrinkOnly: null });
     expect(d.ownerUnits).toBe(20);
+  });
+
+  it('calculates each candidate against its own documented coverage', () => {
+    const doc = emptySalesDay(DAY);
+    addInterval(doc, 110, S1, 3600, new Map([[TEA, [50, 0, 5, 0] as SaleCell]]), undefined, {
+      cheaperFirst: new Map([[TEA, 10]]),
+      cheaperFirstStrict: new Map([[TEA, 5]]),
+      shrinkOnly: new Map([[TEA, 2]]),
+    });
+    const d = checkSales(libro(), [doc], opts).items[0]!;
+    expect(d.variants.cheaperFirst).toEqual({ units: 10, perDay: 240, hours: 1 });
+    expect(d.variants.cheaperFirstStrict).toEqual({ units: 5, perDay: 120, hours: 1 });
+    expect(d.variants.shrinkOnly).toEqual({ units: 2, perDay: 48, hours: 1 });
   });
 
   it("keeps the comparison against the owner's real sales without a regional sales bound", () => {

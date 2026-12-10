@@ -994,12 +994,19 @@ function salesCheckSection(): string {
             0
           )} h. Tus ventas en esas horas: ${perDay(d.strict.ownerPerDay)}/día. Horas en que vendiste más que ella: ${d.strict.hoursUnder}.`
         : 'La cuenta estricta empezó después de estas horas.';
+      const variantCell = (value: typeof d.variants.cheaperFirst, explanation: string) => {
+        const tip = value ? `${explanation} ${num(value.hours, 1)} h cubiertas.` : `${explanation} Sin horas cubiertas para esta variante.`;
+        return `<td class="num" tabindex="0" data-tip="${esc(esc(tip))}">${perDay(value?.perDay)}</td>`;
+      };
       const share = d.share === null ? 'sin ventas contadas' : `tu parte: ${num(d.share * 100, d.share < 0.1 ? 1 : 0)} %`;
       return `<tr>
       <td class="name">${icon(d.id)} <a class="item" href="${esc(itemUrl(d.id))}" target="_blank" rel="noopener">${esc(nameOf(d.id).es)}</a></td>
       <td class="num"><b>${perDay(d.ownerPerDay)}</b></td>
       <td class="num" tabindex="0" data-tip="${esc(esc(`${num(d.oursUnits)} uds en ${num(c.hours)} h · ${share}`))}">${perDay(d.oursPerDay)}</td>
       <td class="num" tabindex="0" data-tip="${esc(esc(strictTip))}">${perDay(d.strict?.perDay)}</td>
+      ${variantCell(d.variants.cheaperFirst, 'Más barata primero: descarta la venta si persistió sin cambios un anuncio más barato del mismo plato.')}
+      ${variantCell(d.variants.cheaperFirstStrict, 'Más barata + estricta: además descarta la venta si apareció un anuncio nuevo del mismo plato y tamaño.')}
+      ${variantCell(d.variants.shrinkOnly, 'Solo pilas que bajan: cuenta únicamente las unidades que desaparecen de pilas persistentes.')}
       <td class="num${d.hoursUnder ? ' neg' : ''}" tabindex="0" data-tip="${esc(esc(underTip))}">${under}</td>
       <td>${notes}</td>
     </tr>`;
@@ -1012,7 +1019,7 @@ function salesCheckSection(): string {
   ].filter(Boolean);
   const table = c.items.length
     ? `<div class="table-wrap"><table class="grid stats-table">
-      <thead><tr><th>Plato</th><th class="num">Tus ventas/día</th><th class="num">Nuestra estimación</th><th class="num">Estricta</th><th class="num" title="Horas en que vendiste tú más que nuestra estimación / horas con ventas tuyas">Horas cortas</th><th>Notas</th></tr></thead>
+      <thead><tr><th>Plato</th><th class="num">Tú</th><th class="num">Base</th><th class="num">Estricta</th><th class="num">Más barata primero</th><th class="num">C + estricta</th><th class="num">Solo pilas que bajan</th><th class="num" title="Horas en que vendiste tú más que nuestra estimación / horas con ventas tuyas">Horas cortas</th><th>Notas</th></tr></thead>
       <tbody>${rows}</tbody></table></div>`
     : '<p class="chart-empty">No vendiste platos con hora de venta en las horas cubiertas.</p>';
   return `<section class="sales-check">${head}${table}

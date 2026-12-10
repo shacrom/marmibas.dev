@@ -3,7 +3,8 @@
  *
  * Blob documents (all private):
  *  - sales/v3/state/{house}.json  last snapshot's cooking auctions (id, item, qty, unit, time left)
- *  - sales/v3/days/YYYY-MM-DD.json per house, item and UTC hour: [units, copper, events, unsold]
+ *  - sales/v3/days/YYYY-MM-DD.json base cells plus strict and candidate variant unit series,
+ *    each with its own UTC-hour coverage seconds
  *  - sales/v3/summary.json         derived rates per house (7 d, 24 h, hour/day-of-week profiles)
  * (v1/v2 documents overcounted relists and are no longer read.)
  * Only the derived per-day rates reach the page (`/api/data`), never snapshots or history.
@@ -20,6 +21,7 @@ import {
   emptySalesDay,
   estimateHouse,
   publicEstimate,
+  type SalesVariants,
   type HouseEstimate,
   type Listing,
   type OwnSales,
@@ -167,10 +169,15 @@ export async function updateHouse(target: HouseTarget, ids: Set<number>, deps: S
   if (verdict !== 'ok') return { house, status: 'baseline', ...info };
   const stats = emptyStats();
   const strict = new Map<number, number>();
-  const cells = diffListings(state.listings.map(unpack), got.listings, stats, strict);
+  const variants: SalesVariants = {
+    cheaperFirst: new Map(),
+    cheaperFirstStrict: new Map(),
+    shrinkOnly: new Map(),
+  };
+  const cells = diffListings(state.listings.map(unpack), got.listings, stats, strict, variants);
   const seconds = got.snapshot - state.snapshot;
   const day = dayOf(got.snapshot);
-  await updateDoc(deps.stores.day(day), (doc) => addInterval(doc, house, got.snapshot, seconds, cells, strict), 5, 150);
+  await updateDoc(deps.stores.day(day), (doc) => addInterval(doc, house, got.snapshot, seconds, cells, strict, variants), 5, 150);
   return { house, status: 'counted', ...info, seconds, stats };
 }
 
