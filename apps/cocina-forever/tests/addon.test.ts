@@ -78,6 +78,20 @@ describe('buildAddonData (DATOS.md contract)', () => {
     expect('plan' in d).toBe(false);
   });
 
+  it('exports saved favourite recipes and drops favourites absent from recetas', () => {
+    const d = build(payload(), state({ settings: { ...DEFAULT_OWNER_SETTINGS, favourites: [7676, 7676, 99999, 123456] } }));
+    expect(d.favoritas).toEqual([7676, 99999]);
+    expect(d.recetas[7676]?.favorita).toBe(true);
+    expect(d.recetas[99999]?.favorita).toBe(true);
+    expect(d.recetas[123456]).toBeUndefined();
+  });
+
+  it('exports an empty favourites array when none are saved', () => {
+    const d = build(payload(), state({ settings: { ...DEFAULT_OWNER_SETTINGS, favourites: [] } }));
+    expect(d.favoritas).toEqual([]);
+    expect(d.recetas[7676]).not.toHaveProperty('favorita');
+  });
+
   it('includes the best sale window when the dish has at least 50 units in the last 28 days', () => {
     const libro = emptyLibro();
     libro.ventas = [{ id: 7676, cant: 50, bruto: 5000, comision: 250, t: Date.parse('2027-01-14T18:00:00Z') / 1000, pj: 'Ana' }];

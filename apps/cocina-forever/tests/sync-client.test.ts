@@ -224,6 +224,7 @@ describe('JSON → Lua', () => {
     expect(toLua({ 7676: 1, n: 'x', 'end': true, 'a b': 2, '01': 3, '-5': 4, skip: null, nan: NaN, inf: Infinity })).toBe(
       '{ [-5] = 4, [7676] = 1, n = "x", ["end"] = true, ["a b"] = 2, ["01"] = 3 }'
     );
+    expect(toLua({ favoritas: [7676, 99999] })).toBe('{ favoritas = { 7676, 99999 } }');
     expect(toLua([[2452, 1], [159, 1]])).toBe('{ { 2452, 1 }, { 159, 1 } }');
     expect(toLua({})).toBe('{}');
     expect(toLua(1.5)).toBe('1.5');
