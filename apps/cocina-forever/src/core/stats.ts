@@ -92,25 +92,27 @@ export function dishCosts(
   libro: Pick<Libro, 'compras' | 'fabricadas'>,
   materials: MaterialMode,
   marketPrice: (id: number) => number | undefined
-): Map<number, { perDish: number; unbought: boolean }> {
+): Map<number, { perDish: number; unbought: boolean; unpriced: boolean }> {
   const unit = weightedCosts(libro.compras);
-  const sums = new Map<number, { cost: number; dishes: number; unbought: boolean }>();
+  const sums = new Map<number, { cost: number; dishes: number; unbought: boolean; unpriced: boolean }>();
   for (const f of libro.fabricadas) {
     if (!f.id || f.cant <= 0) continue;
-    const s = sums.get(f.id) ?? { cost: 0, dishes: 0, unbought: false };
+    const s = sums.get(f.id) ?? { cost: 0, dishes: 0, unbought: false, unpriced: false };
     for (const [reagent, qty] of f.reactivos) {
       const bought = unit.get(reagent);
       if (bought !== undefined) {
         s.cost += qty * bought;
       } else {
         s.unbought = true;
-        if (materials === 'market') s.cost += qty * (marketPrice(reagent) ?? 0);
+        const price = marketPrice(reagent);
+        if (price === undefined) s.unpriced = true;
+        else if (materials === 'market') s.cost += qty * price;
       }
     }
     s.dishes += f.cant;
     sums.set(f.id, s);
   }
-  return new Map([...sums].map(([id, s]) => [id, { perDish: s.cost / s.dishes, unbought: s.unbought }]));
+  return new Map([...sums].map(([id, s]) => [id, { perDish: s.cost / s.dishes, unbought: s.unbought, unpriced: s.unpriced }]));
 }
 
 /** Deposit lost on one returned auction, or null when no earlier listing matches. */

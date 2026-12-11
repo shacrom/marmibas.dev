@@ -47,6 +47,8 @@
           <li>⚙️ <b>Ajustes</b>: cuota, avisos de ventas mínimas y horno (con el talento al 50 %).</li>
           <li>📝 Escribe en <b>Hacer</b> y marca ☑ las recetas que quieras incluir en la lista de la compra.</li>
           <li><b>Ganancia total</b> = Beneficio/receta × Hacer; debajo de la tabla, <b>Ganancia estimada (marcadas)</b> suma las recetas marcadas ☑.</li>
+          <li>🟢 <b>Vende lo que tienes</b> marca platos en stock cuando su precio está por encima de la media; el rojo de beneficio indica que no compensa cocinar más hoy.</li>
+          <li>🧺 <b>Lo que tengo</b> muestra el valor actual de tus platos, lo que costaron según el Libro y la ganancia real estimada al vender.</li>
           <li>📊 <b>Estadísticas</b> y 📈 <b>Gráficos</b>: tus ventas, del Libro de Subasta.</li>
           <li>🧺 <b>Materias primas</b>: si cada ingrediente está 🟢 barato, 🟡 normal o 🔴 caro respecto a su precio habitual en esta subasta (últimos 7 días, leído cada hora), y lo que tú pagaste.</li>
           <li>◆ <b>Ventas/día</b> con rombo: estimación propia a partir de las fotos horarias de la subasta de Blizzard (tras 24 h de datos). El símbolo ~ indica el dato provisional de Forever Economy, leído una vez al día. Se sustituirá por nuestra estimación cuando esté calibrada.</li>
@@ -61,6 +63,7 @@
       <a href="#estadisticas" data-tab="estadisticas">📊 Estadísticas</a>
       <a href="#graficos" data-tab="graficos">📈 Gráficos</a>
       <a href="#materias" data-tab="materias">🧺 Materias primas</a>
+      <a href="#tengo" data-tab="tengo">🧺 Lo que tengo</a>
     </nav>
     <section id="controls" class="controls" aria-label="Controles"></section>
     <p id="syncLine" class="file-status sync-line" aria-live="polite" hidden></p>
@@ -71,6 +74,7 @@
     <main id="tab-estadisticas" class="panel stats" aria-label="Estadísticas" hidden></main>
     <main id="tab-graficos" class="panel stats" aria-label="Gráficos" hidden></main>
     <main id="tab-materias" class="panel stats" aria-label="Materias primas" hidden></main>
+    <main id="tab-tengo" class="panel stats" aria-label="Lo que tengo" hidden></main>
     <footer class="foot">
       Precios:
       <a href="https://umbralmarket.com/forever" target="_blank" rel="noopener">Data by Umbral Market</a>

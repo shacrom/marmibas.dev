@@ -47,7 +47,8 @@ import { recipeItemName } from './core/recipe-name.js';
 import { limitText } from './core/limit.js';
 import { buildPriceContext, cookingProducts } from './core/plan.js';
 import { dishProfits, type ProfitOptions, type ProfitReport } from './core/profit.js';
-import { characters as libroCharacters, computeStats, dailyProfit, type Stats, type StatsOptions } from './core/stats.js';
+import { characters as libroCharacters, computeStats, dailyProfit, dishCosts, type Stats, type StatsOptions } from './core/stats.js';
+import { ownedDishes } from './core/owned.js';
 import { moneyHtml, moneyLabel } from './core/money.js';
 import { CHECK_MIN_HOURS, checkNotes, type CheckNote, type SalesCheck } from './core/salescheck.js';
 import type { PriceSource } from './core/scan.js';
@@ -101,7 +102,7 @@ let priceSources: Record<string, PriceSource> = {};
 let libro: Libro = emptyLibro();
 let libroLoaded = false;
 let confirmClear = false;
-type Tab = 'recetas' | 'estadisticas' | 'graficos' | 'materias';
+type Tab = 'recetas' | 'estadisticas' | 'graficos' | 'materias' | 'tengo';
 /** «Materias primas»: ingredients of every recipe instead of only the known ones. */
 let materialsAll = false;
 let favouritesOnly = false;
@@ -137,12 +138,15 @@ function itemDisplayName(id: number): string {
   return dish ? recipeItemName(nameOf(dish.product).es) : nameOf(id).es;
 }
 
+function ownedDetail(id: number): string {
+  const places = ['bolsas', 'banco', 'correo', 'subasta'] as const;
+  return Object.entries(libro.stock).map(([pj, s]) => `${pj}: ${places.map(p => `${p} ${s[p][String(id)] ?? 0}`).join(', ')}`).join('\n');
+}
+
 function ownedLabel(id: number): string {
   const total = stockTotalsForLibro().get(id);
   if (!total) return '';
-  const places = ['bolsas', 'banco', 'correo', 'subasta'] as const;
-  const detail = Object.entries(libro.stock).map(([pj, s]) => `${pj}: ${places.map(p => `${p} ${s[p][String(id)] ?? 0}`).join(', ')}`).join('\n');
-  return `<small class="owned" title="${esc(detail)}">tienes ${num(total.total)}</small>`;
+  return `<small class="owned" title="${esc(ownedDetail(id))}">tienes ${num(total.total)}</small>`;
 }
 
 function ownedStock(): Map<number, number> {
@@ -606,6 +610,18 @@ function sellTimingDotHtml(r: RecipeRow): string {
   return `<span class="sell-dot" tabindex="0" title="${esc(explanation)}" aria-label="${esc(explanation)}" data-tip="${esc(saleComparisonTip(r, trend, timing))}">${dot}</span>`;
 }
 
+function sellOwnedBadge(r: RecipeRow): string {
+  if (!r.sell || r.sell.outlier || r.mediaPrice === null || dishSellTiming(r.sell.price, r.mediaPrice) !== 'good') return '';
+  const total = stockTotalsForLibro().get(r.product)?.total ?? 0;
+  if (total <= 0) return '';
+  const tip = `Tienes ${num(total)} hechos. El precio está por encima de su media: buen momento para venderlos. Lo que pagaste ya está gastado; el rojo de beneficio solo dice que no compensa cocinar más a los precios de hoy.`;
+  return ` <span class="tag owned-sell" tabindex="0" data-tip="${esc(tip)}" title="${esc(tip)}">🟢 Vende lo que tienes (${num(total)})</span>`;
+}
+
+function cookingProfitTitle(value: number | null, base: string): string {
+  return value !== null && value < 0 ? 'No compensa cocinar más a los precios de hoy.' : base;
+}
+
 /** Sale cell median comparison line and sample count. */
 function sellHtml(r: RecipeRow): string {
   if (!r.sell || r.sell.outlier) return r.mediaPrice !== null ? `<small class="sale-media">Media ${moneyHtml(r.mediaPrice)}${trendSamples(r.product) < SOLID_SAMPLES ? ' <span class="tag warn">pocos datos</span>' : ''}</small>` : '';
@@ -690,6 +706,10 @@ function syncTotals(product?: number): void {
       set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
       set('profit', `num ${profitClass(row.profit)}`, `${row.profit === null ? '—' : `<b>${moneyHtml(row.profit)}</b>`}${row.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(row.nowProfit)}</small>`}${row.mediaPrice === null && row.sell ? '<small class="muted">sin media</small>' : ''}`);
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
+      const profitCell = cell('profit');
+      const totalCellElement = cell('total');
+      if (profitCell) profitCell.title = cookingProfitTitle(row.profit, 'Beneficio esperado por receta: platos por receta × Media (o Ahora si falta media) × (1 − comisión) − ingredientes actuales − horno.');
+      if (totalCellElement) totalCellElement.title = cookingProfitTitle(total, 'Ganancia total estimada para las recetas planificadas.');
     }
   }
   const foot = document.querySelector<HTMLElement>('#recipes tfoot');
@@ -782,7 +802,7 @@ function renderTable(): void {
         <td class="center tick-col"><input class="tick" type="checkbox" data-product="${r.product}" ${ticked.has(r.product) ? 'checked' : ''} aria-label="Contar ${esc(n.es)} en la lista de la compra"></td>
         <td class="num" title="${esc(r.limit ? limitText(r.limit, r.cap) : 'Ventas/día: sin datos fiables todavía')}"><input class="make" type="number" min="0" step="1" inputmode="numeric" data-product="${r.product}" value="${make}" placeholder="${r.suggested ?? '—'}" aria-label="Recetas de ${esc(n.es)}"></td>
         <td class="ico">${icon(r.product)}</td>
-        <td class="name"><button class="favourite-toggle" type="button" data-favourite="${r.product}" aria-label="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${isFavourite}" title="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}">${isFavourite ? '★' : '☆'}</button> <button class="recipe-expand" type="button" data-expand-recipe="${r.product}" aria-expanded="${expanded}"><span class="recipe-caret" aria-hidden="true">${expanded ? '▾' : '▸'}</span>${esc(n.es)}</button> ${itemLink(r.product, 'recipe-item-link')}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${flags}${learn}${learnRecipe}</td>
+        <td class="name"><button class="favourite-toggle" type="button" data-favourite="${r.product}" aria-label="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}" aria-pressed="${isFavourite}" title="${isFavourite ? 'Quitar de favoritas' : 'Marcar como favorita'}">${isFavourite ? '★' : '☆'}</button> <button class="recipe-expand" type="button" data-expand-recipe="${r.product}" aria-expanded="${expanded}"><span class="recipe-caret" aria-hidden="true">${expanded ? '▾' : '▸'}</span>${esc(n.es)}</button> ${itemLink(r.product, 'recipe-item-link')}<small>${esc(n.en)}</small>${ownedLabel(r.product)}${sellOwnedBadge(r)}${flags}${learn}${learnRecipe}</td>
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null && r.soldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${esc(r.ownSoldPerDay !== null ? OWN_SALES_TITLE : FOREVER_ECONOMY_TITLE)}"`}>${r.ownSoldPerDay === null && r.soldPerDay === null ? '—' : `${num(r.ownSoldPerDay ?? r.soldPerDay!, (r.ownSoldPerDay ?? r.soldPerDay!) < 10 ? 1 : 0)}<sup class="own-mark" aria-label="${r.ownSoldPerDay !== null ? 'Estimación propia' : 'Dato provisional de Forever Economy'}">${r.ownSoldPerDay !== null ? '◆' : '~'}</sup>`}</td>
@@ -790,9 +810,9 @@ function renderTable(): void {
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
         <td class="num sale-cell"><b>${moneyHtml(r.sell?.price)}</b>${sellTimingDotHtml(r)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num" title="${esc(publish?.dia === null ? 'Ventas/día: sin datos fiables todavía' : sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual.')}">${publish ? `${moneyHtml(publish.precio)}${publish.dia === null ? '' : ` · ${num(publish.dia)} /día`}${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
-        <td class="num ${profitCls}" data-profit="${r.product}" title="Beneficio esperado por receta: platos por receta × Media (o Ahora si falta media) × (1 − comisión) − ingredientes actuales − horno. Debajo se muestra el beneficio si vendes al precio Ahora.">${r.profit === null ? '—' : `<b>${moneyHtml(r.profit)}</b>`}${r.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(r.nowProfit)}</small>`}${r.mediaPrice === null && r.sell ? '<small class="muted">sin media</small>' : ''}</td>
+        <td class="num ${profitCls}" data-profit="${r.product}" title="${esc(cookingProfitTitle(r.profit, 'Beneficio esperado por receta: platos por receta × Media (o Ahora si falta media) × (1 − comisión) − ingredientes actuales − horno. Debajo se muestra el beneficio si vendes al precio Ahora.'))}">${r.profit === null ? '—' : `<b>${moneyHtml(r.profit)}</b>`}${r.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(r.nowProfit)}</small>`}${r.mediaPrice === null && r.sell ? '<small class="muted">sin media</small>' : ''}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
-        <td class="num total-col ${totalCls}" data-total="${r.product}">${totalCell(total)}</td>
+        <td class="num total-col ${totalCls}" data-total="${r.product}" title="${esc(cookingProfitTitle(total, 'Ganancia total estimada para las recetas planificadas.'))}">${totalCell(total)}</td>
       </tr>`, ...(expanded ? [recipeIngredientsHtml(r, ctx)] : [])];
     })
     .join('');
@@ -923,7 +943,42 @@ function renderAll(): void {
 
 function tabFromHash(): Tab {
   const h = location.hash.replace('#', '');
-  return h === 'estadisticas' || h === 'graficos' || h === 'materias' ? h : 'recetas';
+  return h === 'estadisticas' || h === 'graficos' || h === 'materias' || h === 'tengo' ? h : 'recetas';
+}
+
+function renderOwned(): void {
+  const el = $('#tab-tengo');
+  const recipeList = data?.recipes ?? [];
+  const ctx = priceContext();
+  const vendorPrice = (id: number) => ctx.vendor[String(id)];
+  const recordedCosts = new Map([...dishCosts(libro, 'market', vendorPrice)]
+    .filter(([, value]) => !value.unpriced)
+    .map(([product, value]) => [product, value] as [number, { perDish: number }]));
+  const rows = ownedDishes(recipeList, computeRows(), ownedStock(), recordedCosts, settings().fee);
+  const body = rows.rows.map((r) => {
+    const n = nameOf(r.product);
+    const marketRow = rowsCache.find((candidate) => candidate.product === r.product);
+    const trend = getRecipeTrend(r.product);
+    const signal = timingSignal(r.timing);
+    const dot = marketRow && trend && r.nowPrice !== null && r.mediaPrice !== null
+      ? `<span class="sell-dot" tabindex="0" title="${esc(signal.label)}" aria-label="${esc(signal.label)}" data-tip="${esc(saleComparisonTip(marketRow, trend, r.timing))}">${signal.dot}</span>`
+      : '';
+    const detail = ownedDetail(r.product);
+    const cost = r.cost === null
+      ? `<span tabindex="0" data-tip="El Libro no tiene registrada la compra de sus ingredientes">—</span>`
+      : moneyHtml(r.cost);
+    return `<tr>
+      <td class="name" title="${esc(detail)}">${icon(r.product)} ${itemLink(r.product)}</td>
+      <td class="num">${num(r.units)}</td>
+      <td class="num sale-cell">${moneyHtml(r.nowPrice)}${dot}</td>
+      <td class="num">${moneyHtml(r.mediaPrice)}</td>
+      <td class="num">${moneyHtml(r.proceeds)}</td>
+      <td class="num">${cost}</td>
+      <td class="num ${moneyClass(r.profit)}">${moneyHtml(r.profit)}</td>
+    </tr>`;
+  }).join('');
+  const empty = 'No tienes platos hechos, o el Libro de Subasta aún no ha guardado tu inventario. Haz /reload en el juego con el sincronizador en marcha.';
+  el.innerHTML = `<h2>🧺 Lo que tengo</h2><p class="owned-summary">Lo que pagaste ya está gastado: aquí solo importa si el precio está alto (🟢) o bajo (🔴) para vender.</p>${rows.rows.length ? `<div class="table-wrap"><table><thead><tr><th>Plato</th><th class="num">Tienes</th><th class="num">Ahora</th><th class="num">Media</th><th class="num">Si vendes todo ahora</th><th class="num">Te costó</th><th class="num">Ganancia real</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td colspan="2">Total del inventario</td><td class="num">${moneyHtml(rows.totals.nowValue)}</td><td class="num">${moneyHtml(rows.totals.mediaValue)}</td><td class="num">${moneyHtml(rows.totals.proceeds)}</td><td class="num">${moneyHtml(rows.totals.cost)}</td><td class="num ${moneyClass(rows.totals.profit)}">${moneyHtml(rows.totals.profit)}</td></tr>${rows.totals.unknownCost > 0 ? `<tr><td colspan="7"><small>sin contar ${num(rows.totals.unknownCost)} platos sin coste registrado</small></td></tr>` : ''}</tfoot></table></div>` : `<p class="empty">${empty}</p>`}`;
 }
 
 function renderTabs(): void {
@@ -937,9 +992,11 @@ function renderTabs(): void {
   $('#tab-estadisticas').hidden = tab !== 'estadisticas';
   $('#tab-graficos').hidden = tab !== 'graficos';
   $('#tab-materias').hidden = tab !== 'materias';
+  $('#tab-tengo').hidden = tab !== 'tengo';
   if (tab === 'estadisticas') renderStats();
   if (tab === 'graficos') renderCharts();
   if (tab === 'materias') renderMaterials();
+  if (tab === 'tengo') renderOwned();
 }
 
 function statsOptions(): StatsOptions {
