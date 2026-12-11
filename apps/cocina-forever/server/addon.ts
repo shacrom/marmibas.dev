@@ -71,6 +71,7 @@ export interface AddonRecipe {
   recetaCoste?: number;
   recetaDias?: number;
   mejorHora?: [number, number];
+  favorita?: true;
 }
 
 /** JSON shape of `LibroDeSubastaWeb` (absent fields are nil in Lua). Keys of maps are item ids. */
@@ -83,6 +84,7 @@ export interface AddonData {
   ajustes: { talento: number; comision: number };
   items: Record<string, AddonItem>;
   recetas: Record<string, AddonRecipe>;
+  favoritas: number[];
   sugerencia: Record<string, number>;
   rentables: Record<string, Record<string, number>>;
   planificador: { oro?: number; horas: number; recetas: Record<string, number>; inversion: number; beneficio: number; oroHora: number; recetasTotal: number; horasUsadas: number };
@@ -188,6 +190,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
   };
 
   const recetas: Record<string, AddonRecipe> = {};
+  const favouriteIds = new Set(s.favourites);
   for (const r of rows) {
     addItem(r.product, r);
     for (const [id] of r.recipe.reagents) addItem(id);
@@ -211,6 +214,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       reactivos: r.recipe.reagents.map(([id, qty]) => [id, qty] as [number, number]),
       horno: r.oven,
       sabe: r.known,
+      favorita: favouriteIds.has(r.product) ? true : undefined,
       coste: r.complete ? int(r.cost + r.ovenCost) : undefined,
       precio: int(r.sell?.price),
       venderDesde: int(breakEvenPrice(r, settings.fee)),
@@ -231,6 +235,8 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
       })(),
     });
   }
+
+  const favoritas = [...new Set(s.favourites)].filter((id) => Object.hasOwn(recetas, String(id)));
 
   // ✨ Sugerir and «Rentables a N» with the page's defaults for the rules kept only in the browser.
   const rules = { minSoldPerDay: DEFAULT_STATE.minSoldPerDay, ctx, fee: settings.fee, trends };
@@ -253,6 +259,7 @@ export function buildAddonData({ payload, state, staticData, now }: AddonInput):
     ajustes: { talento: TALENT_PERCENT, comision: settings.fee },
     items,
     recetas,
+    favoritas,
     sugerencia: Object.fromEntries(picks),
     rentables,
     planificador: {

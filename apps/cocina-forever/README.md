@@ -94,7 +94,8 @@ on the page to use them. Without logging in the page works exactly as before (lo
 - `GET /api/addon` (same Bearer token, `Cache-Control: no-store`): the page's calculation for the
   owner's house, settings and synced recipes (`server/addon.ts`: items with current minimum,
   vendor price and usual-price summary; every recipe with cost, sale price, break-even, profit,
-  cheap/dear verdicts; ✨ Sugerir and «Rentables a N»), as JSON following `DATOS.md` of Libro de
+  cheap/dear verdicts and saved favourites in `favoritas` plus `favorita = true` on matching
+  recipes; ✨ Sugerir and «Rentables a N»), as JSON following `DATOS.md` of Libro de
   Subasta. Only derived values. «Hacer» lives in the browser, so `plan` is not sent; ✨ Sugerir
   uses the page's default «Recetas mín.» (100) and «Ventas mín./día» (200). After each upload
   pass (in `watch`, after an upload or every 15 min) the client downloads it and writes the add-on
