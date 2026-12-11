@@ -137,10 +137,22 @@ h2 {
 }
 
 .planned-cost {
-  display: block;
+  display: inline-block;
+  margin-left: 3px;
   font-size: 11px;
   line-height: 1.25;
   white-space: nowrap;
+  cursor: help;
+}
+
+.cost-inline {
+  white-space: nowrap;
+}
+
+.sell-dot {
+  display: inline;
+  margin-left: 3px;
+  font-size: 11px;
   cursor: help;
 }
 
