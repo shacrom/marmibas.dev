@@ -1111,6 +1111,16 @@ body:not([data-tab='recetas']) .controls .recipe-only {
   padding: 14px;
 }
 
+.owned-summary {
+  margin: -4px 0 14px;
+  color: var(--muted);
+}
+
+.owned-sell {
+  white-space: normal;
+  cursor: help;
+}
+
 .stats-bar {
   display: flex;
   flex-wrap: wrap;

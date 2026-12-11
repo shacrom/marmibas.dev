@@ -87,8 +87,9 @@ describe('costs', () => {
 
   it('cost per dish from crafts; never-bought materials at 0 or market price', () => {
     // Two readable crafts: 4 × 70 = 280 bought + 2 × unbought, over 3 dishes.
-    expect(dishCosts(crafted(), 'zero', () => 50).get(500)).toEqual({ perDish: 280 / 3, unbought: true });
-    expect(dishCosts(crafted(), 'market', () => 50).get(500)).toEqual({ perDish: 380 / 3, unbought: true });
+    expect(dishCosts(crafted(), 'zero', () => 50).get(500)).toEqual({ perDish: 280 / 3, unbought: true, unpriced: false });
+    expect(dishCosts(crafted(), 'market', () => 50).get(500)).toEqual({ perDish: 380 / 3, unbought: true, unpriced: false });
+    expect(dishCosts(crafted(), 'market', () => undefined).get(500)).toMatchObject({ unbought: true, unpriced: true });
     const stats = computeStats(crafted(), options({ materials: 'market', marketPrice: () => 50 }));
     expect(stats.dishes[0]?.cost).toBeCloseTo(380);
     expect(stats.dishes[0]?.profit).toBeCloseTo(570 - 380);
