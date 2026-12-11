@@ -564,6 +564,10 @@ function plannedIngredientsHtml(r: RecipeRow, ctx: PriceContext): string {
   return `<small class="planned-cost price-${status}" tabindex="0" data-tip="${esc(tip)}" aria-label="${statusLabel}; coste de ingredientes ${ratioText} frente a su precio habitual; beneficio esperado ${profit === null ? 'sin datos' : profit > 0 ? 'positivo' : 'cero o negativo'} para ${crafts || 1} receta${n === 1 ? '' : 's'}">${dot}${missing}</small>`;
 }
 
+function costAndPlannedHtml(r: RecipeRow, ctx: PriceContext): string {
+  return `<span class="cost-inline">${moneyHtml(costPerDish(r))}${plannedIngredientsHtml(r, ctx)}</span>`;
+}
+
 /** A percentage difference for tooltips, coloured for a buyer (dear = red) or a seller (dear = green). */
 function tipDiff(ratio: number, seller: boolean): string {
   const p = Math.round((ratio - 1) * 100);
@@ -572,18 +576,46 @@ function tipDiff(ratio: number, seller: boolean): string {
   return `<span class="${Math.abs(p) >= 10 ? (good ? 'pos' : 'neg') : 'muted'}">${ratioText(ratio)}</span>`;
 }
 
-/** Sale cell: current auction minimum, median comparison, and timing against the approved thresholds. */
+/** Label and dot for selling now against the Media (thresholds in dishSellTiming). */
+function timingSignal(timing: ReturnType<typeof dishSellTiming>): { label: string; dot: string } {
+  if (timing === 'good') return { label: 'Buen momento para vender', dot: '\u{1F7E2}' };
+  if (timing === 'wait') return { label: 'Mejor esperar', dot: '\u{1F534}' };
+  return { label: 'Precio normal: puedes vender o esperar', dot: '\u{1F7E1}' };
+}
+
+/** Tooltip comparing Ahora with the Media, headed by the timing dot. */
+function saleComparisonTip(r: RecipeRow, trend: NonNullable<ReturnType<typeof getRecipeTrend>>, timing: ReturnType<typeof dishSellTiming>): string {
+  const { label: timingLabel, dot } = timingSignal(timing);
+  const delta = r.sell!.price / r.mediaPrice! - 1;
+  const deltaText = delta === 0 ? 'igual' : `${delta > 0 ? '+' : '\u2212'}${Math.round(Math.abs(delta) * 100)} %`;
+  return `<div class="tip-head">${dot} ${timingLabel}</div><p>Ahora ${moneyLabel(r.sell!.price)} · media ${moneyLabel(r.mediaPrice)} (${deltaText}). La media es la mediana de ${num(trend[5])} lecturas.${trend[5] < SOLID_SAMPLES ? ' Hay pocos datos.' : ''}</p>`;
+}
+
+function getRecipeTrend(product: number) {
+  return data?.trends?.items[String(product)];
+}
+
+/** Focusable sale signal beside Ahora; no dot is shown without a usable comparison. */
+function sellTimingDotHtml(r: RecipeRow): string {
+  if (!r.sell || r.sell.outlier || r.mediaPrice === null) return '';
+  const trend = getRecipeTrend(r.product);
+  if (!trend) return '';
+  const timing = dishSellTiming(r.sell.price, r.mediaPrice);
+  const { label, dot } = timingSignal(timing);
+  const explanation = `${label}: compara Ahora con la Media (umbral 97 % o más / 90 % o menos).`;
+  return `<span class="sell-dot" tabindex="0" title="${esc(explanation)}" aria-label="${esc(explanation)}" data-tip="${esc(saleComparisonTip(r, trend, timing))}">${dot}</span>`;
+}
+
+/** Sale cell median comparison line and sample count. */
 function sellHtml(r: RecipeRow): string {
   if (!r.sell || r.sell.outlier) return r.mediaPrice !== null ? `<small class="sale-media">Media ${moneyHtml(r.mediaPrice)}${trendSamples(r.product) < SOLID_SAMPLES ? ' <span class="tag warn">pocos datos</span>' : ''}</small>` : '';
-  const trend = data?.trends?.items[String(r.product)];
+  const trend = getRecipeTrend(r.product);
   if (r.mediaPrice === null || !trend) return '<small class="sale-media muted">sin media</small>';
   const delta = r.sell.price / r.mediaPrice - 1;
-  const deltaText = delta === 0 ? 'igual' : `${delta > 0 ? '+' : '−'}${Math.round(Math.abs(delta) * 100)} %`;
+  const deltaText = delta === 0 ? 'igual' : `${delta > 0 ? '+' : '\u2212'}${Math.round(Math.abs(delta) * 100)} %`;
   const timing = dishSellTiming(r.sell.price, r.mediaPrice);
-  const timingLabel = timing === 'good' ? 'Buen momento para vender' : timing === 'wait' ? 'Mejor esperar' : '';
-  const tip = `${timingLabel ? `<div class="tip-head">${timing === 'good' ? '🟢' : '🔴'} ${timingLabel}</div>` : ''}<p>Ahora ${moneyLabel(r.sell.price)} · media ${moneyLabel(r.mediaPrice)} (${deltaText}). La media es la mediana de ${num(trend[5])} lecturas.${trend[5] < SOLID_SAMPLES ? ' Hay pocos datos.' : ''}</p>`;
-  const timingPill = timingLabel ? `<span class="tag ${timing === 'good' ? 'good' : 'warn'}" title="${esc(timingLabel)}: compara Ahora con la Media (umbral ${timing === 'good' ? '97 % o más' : '90 % o menos'}).">${timingLabel}</span>` : '';
-  return `<small class="sale-media" tabindex="0" data-tip="${esc(tip)}">Media ${moneyHtml(r.mediaPrice)} (${deltaText})${trend[5] < SOLID_SAMPLES ? ' <span class="tag warn">pocos datos</span>' : ''}</small>${timingPill}`;
+  const tip = saleComparisonTip(r, trend, timing);
+  return `<small class="sale-media" tabindex="0" data-tip="${esc(tip)}">Media ${moneyHtml(r.mediaPrice)} (${deltaText})${trend[5] < SOLID_SAMPLES ? ' <span class="tag warn">pocos datos</span>' : ''}</small>`;
 }
 
 function trendSamples(id: number): number { return data?.trends?.items[String(id)]?.[5] ?? 0; }
@@ -654,7 +686,7 @@ function syncTotals(product?: number): void {
           c.innerHTML = html;
         }
       };
-      set('cost', 'num muted', moneyHtml(costPerDish(row)) + plannedIngredientsHtml(row, priceContext()));
+      set('cost', 'num muted', costAndPlannedHtml(row, priceContext()));
       set('breakeven', `num ${breakEvenCls(row)}`, moneyHtml(breakEvenPrice(row, settings().fee)));
       set('profit', `num ${profitClass(row.profit)}`, `${row.profit === null ? '—' : `<b>${moneyHtml(row.profit)}</b>`}${row.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(row.nowProfit)}</small>`}${row.mediaPrice === null && row.sell ? '<small class="muted">sin media</small>' : ''}`);
       set('total', `num total-col ${moneyClass(total)}`, totalCell(total));
@@ -754,9 +786,9 @@ function renderTable(): void {
         <td class="center">${r.known ? '<span class="yes">✔</span>' : '<span class="no">✖</span>'}</td>
         <td class="center where">${r.oven ? '🔥 Horno' : 'Fuego'}</td>
         <td class="num"${r.ownSoldPerDay === null && r.soldPerDay === null ? ' title="Ventas/día: sin datos fiables todavía"' : ` title="${esc(r.ownSoldPerDay !== null ? OWN_SALES_TITLE : FOREVER_ECONOMY_TITLE)}"`}>${r.ownSoldPerDay === null && r.soldPerDay === null ? '—' : `${num(r.ownSoldPerDay ?? r.soldPerDay!, (r.ownSoldPerDay ?? r.soldPerDay!) < 10 ? 1 : 0)}<sup class="own-mark" aria-label="${r.ownSoldPerDay !== null ? 'Estimación propia' : 'Dato provisional de Forever Economy'}">${r.ownSoldPerDay !== null ? '◆' : '~'}</sup>`}</td>
-        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${moneyHtml(costPerDish(r))}${plannedIngredientsHtml(r, ctx)}</td>
+        <td class="num muted" data-cost="${r.product}" title="${COST_TITLE}">${costAndPlannedHtml(r, ctx)}</td>
         <td class="num ${breakEvenCls(r)}" data-breakeven="${r.product}" title="${BREAKEVEN_TITLE}">${moneyHtml(breakEvenPrice(r, settings().fee))}</td>
-        <td class="num sale-cell"><b>${moneyHtml(r.sell?.price)}</b>${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
+        <td class="num sale-cell"><b>${moneyHtml(r.sell?.price)}</b>${sellTimingDotHtml(r)}${r.sell ? sourceTag(r.product, r.sell.outlier) : ''}${sellHtml(r)}${wallHtml(r)}</td>
         <td class="num" title="${esc(publish?.dia === null ? 'Ventas/día: sin datos fiables todavía' : sellTiming(r.product) || 'Precio bajo el mínimo actual, respetando el coste y el 90 % del precio habitual.')}">${publish ? `${moneyHtml(publish.precio)}${publish.dia === null ? '' : ` · ${num(publish.dia)} /día`}${publish.esperar ? ' <span class="tag warn">⏳ esperar</span>' : ''}` : '—'}</td>
         <td class="num ${profitCls}" data-profit="${r.product}" title="Beneficio esperado por receta: platos por receta × Media (o Ahora si falta media) × (1 − comisión) − ingredientes actuales − horno. Debajo se muestra el beneficio si vendes al precio Ahora.">${r.profit === null ? '—' : `<b>${moneyHtml(r.profit)}</b>`}${r.nowProfit === null ? '' : `<small class="profit-now">Si vendes ahora: ${moneyHtml(r.nowProfit)}</small>`}${r.mediaPrice === null && r.sell ? '<small class="muted">sin media</small>' : ''}</td>
         <td class="num">${r.profit === null ? '—' : moneyHtml(r.profit * 3600 / (Math.max(0.001, settings().secondsPerCraft) * PLANNER_OVERHEAD))}</td>
